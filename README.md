@@ -22,6 +22,8 @@ It's made for developers and security researchers. Your notes are plain Markdown
 
 **Plan and sketch.** Move notes between to do, doing and done, give them a due day, or draw a quick diagram.
 
+**Ask Puff.** The blue character in the corner finds what you already tried and warns you about dead ends. It only searches your notes on your computer, and can write a question for your connected AI. You can turn it off in Settings.
+
 **Connect your notes.** Type `[[` to link to another note. Each note also shows which ones link to it.
 
 **Track what you found.** Turn on **Security research** in Settings for this and the next two. Give a note a type and a severity, and keep the link, day and bounty of your report. The findings page shows what still needs a report, across all projects. If nobody answers, Noted reminds you.

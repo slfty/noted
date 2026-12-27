@@ -200,13 +200,13 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
     }
   }
 
-  const toggle = (key: 'research' | 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits' | 'updates', label: string) => (
+  const toggle = (key: 'research' | 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits' | 'updates' | 'mascot', label: string) => (
     <Switch aria-label={label} isSelected={!!settings[key]} onChange={(on) => changeSettings({ [key]: on })} />
   );
 
   function resetLook() {
-    const { theme, accent, sidebar, font, textSize, pageWidth }: Settings = defaults;
-    changeSettings({ theme, accent, sidebar, font, textSize, pageWidth });
+    const { theme, accent, sidebar, font, textSize, pageWidth, mascot }: Settings = defaults;
+    changeSettings({ theme, accent, sidebar, font, textSize, pageWidth, mascot });
     onResetColumns();
   }
 
@@ -327,6 +327,9 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
                   options={{ normal: 'Normal', wide: 'Wide', full: 'Full width' }}
                   onChange={(pageWidth) => changeSettings({ pageWidth })}
                 />
+              </SettingsRow>
+              <SettingsRow label="Show Puff" description="The character in the corner that searches your notes.">
+                {toggle('mascot', 'Show Puff')}
               </SettingsRow>
               <SettingsRow label="Reset" description="Go back to the original look and column sizes.">
                 <Button variant="secondary" size="small" onClick={resetLook}>

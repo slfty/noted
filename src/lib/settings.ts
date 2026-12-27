@@ -18,6 +18,8 @@ export interface Settings {
   sidebar: 'simple' | 'floating';
   font: 'sans' | 'serif' | 'mono';
   textSize: number;
+  /** Puff, the character in the corner. */
+  mascot: boolean;
   pageWidth: 'normal' | 'wide' | 'full';
   sort: 'created' | 'updated' | 'title';
   formatBar: boolean;
@@ -41,6 +43,7 @@ export const defaults: Settings = {
   sidebar: 'simple',
   font: 'sans',
   textSize: 15,
+  mascot: true,
   pageWidth: 'normal',
   sort: 'created',
   formatBar: true,
