@@ -6,11 +6,15 @@
 
 <p align="center">A notebook you share with your AI tools.</p>
 
-![Noted with a list of notes and an open request](docs/screenshot.png)
+![Puff finds a dead end in the notes, then creates a new project with a first note](docs/demo.gif)
+
+<p align="center"><sub>Real answers from Claude Code, on made-up projects. The waiting is shortened.</sub></p>
 
 When you work on something for days, half of it is remembering what you already tried. Noted keeps track of that for you and for the AI you work with, so neither of you walks into the same dead end twice.
 
 It's made for developers and security researchers. Your notes are plain Markdown files on your own computer, with no account and no tracking.
+
+![Noted with a list of notes and an open request](docs/screenshot.png)
 
 ## What you can do
 
@@ -22,7 +26,9 @@ It's made for developers and security researchers. Your notes are plain Markdown
 
 **Plan and sketch.** Move notes between to do, doing and done, give them a due day, or draw a quick diagram.
 
-**Ask Puff.** The blue character in the corner finds what you already tried and warns you about dead ends. It only searches your notes on your computer. If you have Claude Code, you can let Puff use it with your own account. Then you can also tell Puff to create projects and to write, change, move or trash notes. You can turn both off in Settings.
+**Sections.** Group your projects in the sidebar. Drag projects and sections to sort them, or use their menus.
+
+**Ask Puff.** The blue character in the corner finds what you already tried and warns you about dead ends. It only searches your notes on your computer. If you have Claude Code, you can let Puff use it with your own account. Then you can also tell Puff to create projects and to write, change, move or trash notes. You choose the model, whether Puff may change things, and if the chat is a blue cloud or a normal panel in Settings, under AI. You can turn both off there too.
 
 **Connect your notes.** Type `[[` to link to another note. Each note also shows which ones link to it.
 
@@ -100,6 +106,10 @@ bun e2e.ts src-tauri/target/release/noted.exe    # test the built app
 A copy you build yourself doesn't update itself. `bun run release` makes the signed installer for a release and needs the signing key.
 
 The app is built with [Tauri](https://tauri.app), React and Rust. The interface uses components from [BoardUI](https://github.com/BoardUI/boardui).
+
+## Contributing
+
+Help is welcome, and so are ideas and bug reports. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to start, and the [good first issues](https://github.com/slfty/noted/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) are small. If Noted is useful to you, a star helps others find it.
 
 ## License
 

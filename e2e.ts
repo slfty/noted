@@ -224,7 +224,9 @@ try {
   await shows('main', 'Claude changed this note');
   const showEdits = async () => {
     await press(',');
-    await until(() => run(`!!document.querySelector('input[aria-label="Show AI edits"]')`), 'the settings');
+    await until(() => run(`!!document.querySelector('[role=dialog] nav')`), 'the settings');
+    await clickText('[role=dialog] nav button', 'AI');
+    await until(() => run(`!!document.querySelector('input[aria-label="Show AI edits"]')`), 'the ai settings');
     await click('input[aria-label="Show AI edits"]');
     await click('[role=dialog] [aria-label="Close"]');
     await until(async () => !(await run(`!!document.querySelector('[role=dialog]')`)), 'closing the settings');
@@ -349,7 +351,10 @@ try {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`);
-  await until(() => run(`document.querySelectorAll('[role=dialog] form input[type=text]').length === 2`), 'the details');
+  await until(
+    () => run(`document.querySelectorAll('[role=dialog] form input[type=text]').length === 2`),
+    'the details',
+  );
   await fill(0, 'bugs.test/42');
   await fill(1, '500 EUR');
   await clickText('[role=dialog] button', 'Save');
@@ -378,7 +383,11 @@ try {
   await run(`localStorage.setItem('settings', '{}'); location.reload()`).catch(() => {});
   await until(async () => (await research()) === true, 'finding the findings');
   await shows(row, 'IDOR');
-  check('turning it off only hides findings, and existing ones turn it on', !listedAnyway && outside() === untouched, outside());
+  check(
+    'turning it off only hides findings, and existing ones turn it on',
+    !listedAnyway && outside() === untouched,
+    outside(),
+  );
   await openRow('outside');
   await until(() => run(`document.querySelector('textarea[aria-label="Title"]')?.value === 'outside'`), 'the finding');
   await clickText('main button', 'See changes');
@@ -387,7 +396,13 @@ try {
   await until(async () => !(await run(`!!document.querySelector('[role=dialog]')`)), 'closing the changes');
 
   const linking = await call('save_note', {
-    note: { project: project.id, title: 'Has a link', body: 'See [[invite CHECK password hunter2]].', kind: 'note', status: 'none' },
+    note: {
+      project: project.id,
+      title: 'Has a link',
+      body: 'See [[invite CHECK password hunter2]].',
+      kind: 'note',
+      status: 'none',
+    },
   });
   await shows(row, 'Has a link');
   await openRow('Has a link');
@@ -449,8 +464,9 @@ try {
     .find((text) => text.includes('title: "PUT /api/teams"'));
   check(
     'requests from burp become notes',
-    !!imported?.includes('```http\nPUT /api/teams?id=7 HTTP/2\nHost: app.test\n\n{"role":"owner"}\n```\n\nTry as viewer') &&
-      imported.includes('HTTP/2 204 No Content'),
+    !!imported?.includes(
+      '```http\nPUT /api/teams?id=7 HTTP/2\nHost: app.test\n\n{"role":"owner"}\n```\n\nTry as viewer',
+    ) && imported.includes('HTTP/2 204 No Content'),
     imported,
   );
   await openRow('outside');
@@ -612,6 +628,60 @@ try {
   await shows('[aria-label="Projects"]', 'Renamed');
   check('a project comes back from the trash', (await call('list_notes', { project: other.id })).length === 1);
 
+  // sections: made in the sidebar, sorted by dragging, and kept in a file
+  const sidebarText = () => run(`document.querySelector('[aria-label="Projects"]').innerText`);
+  const sections = () => {
+    const file = join(env.NOTED_DIR, '.sections.json');
+    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+  };
+  const addSection = async (name: string) => {
+    await click('[aria-label="Projects"] [aria-label="New section"]');
+    await until(() => run(`!!document.querySelector('input[aria-label="Section name"]')`), 'the name field');
+    await run(`(() => {
+      const input = document.querySelector('input[aria-label="Section name"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(name)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await run(`document.querySelector('input[aria-label="Section name"]').form.requestSubmit()`);
+    await until(() => run(`!!document.querySelector('section[aria-label="${name}"]')`), `the section ${name}`);
+  };
+  /** Drags one element onto the upper or lower part of another. */
+  const dragTo = (from: string, to: string, part: number) =>
+    run(`(() => {
+      const data = new DataTransfer();
+      const target = document.querySelector(${JSON.stringify(to)});
+      const { top, height } = target.getBoundingClientRect();
+      const send = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientY: top + height * ${part} }));
+      send(document.querySelector(${JSON.stringify(from)}), 'dragstart');
+      send(target, 'dragover');
+      send(target, 'drop');
+    })()`);
+  const names = () =>
+    sections()
+      .map((section: { name: string }) => section.name)
+      .join();
+  await addSection('Work');
+  await addSection('Later');
+  const own = (id: string) => `[data-project="${id}"]`;
+  await dragTo(`${own(project.id)} button`, 'section[aria-label="Work"]', 0.2);
+  await until(async () => sections()[0]?.projects.join() === project.id, 'the project in its section');
+  await dragTo(`${own(other.id)} button`, own(project.id), 0.2);
+  await until(async () => sections()[0].projects.join() === `${other.id},${project.id}`, 'the sorted projects');
+  check('projects can be dragged into sections and sorted', true);
+  await dragTo('section[aria-label="Work"] button', 'section[aria-label="Later"]', 0.8);
+  await until(async () => names() === 'Later,Work', 'the sorted sections');
+  check('sections can be sorted', true);
+  await clickText('section[aria-label="Work"] button', 'Work');
+  await until(async () => !(await sidebarText()).includes('Renamed'), 'folding the section');
+  await run(`location.reload()`).catch(() => {});
+  await shows(row, 'outside');
+  check('a section stays folded after a restart', !(await sidebarText()).includes('Renamed'));
+  await clickText('section[aria-label="Work"] button', 'Work');
+  await shows('[aria-label="Projects"]', 'Renamed');
+  await dragTo(`${own(other.id)} button`, '[aria-label="Projects"] ul:last-of-type', 0.5);
+  await until(async () => sections()[1].projects.join() === project.id, 'taking a project out');
+  check('a project can leave its section', (await call('list_projects')).length === 2);
+
   // leaves an autostart that is already on alone
   if (!(await call('starts_with_windows'))) {
     await call('set_start_with_windows', { enabled: true });
@@ -677,11 +747,20 @@ try {
   await click('[aria-label="Ask"]');
   await shows('[aria-label="Ask Puff"]', 'was a dead end');
   await clickText('[aria-label="Ask Puff"] button', 'Invite check');
-  await until(() => run(`document.querySelector('textarea[aria-label="Title"]')?.value === 'Invite check'`), 'the note');
+  await until(
+    () => run(`document.querySelector('textarea[aria-label="Title"]')?.value === 'Invite check'`),
+    'the note',
+  );
   await click('[aria-label="Ask Puff"] [aria-label="Close"]');
   await until(async () => !(await run(`!!document.querySelector('[aria-label="Ask Puff"]')`)), 'closing the chat');
   check('puff finds dead ends and opens them', true);
-  const asked = await call('ask_puff', { project: 'nope', question: 'Hi', ids: [], earlier: [] }).catch(String);
+  const asked = await call('ask_puff', {
+    project: 'nope',
+    question: 'Hi',
+    ids: [],
+    earlier: [],
+    options: { model: '', writes: false, detailed: false },
+  }).catch(String);
   check('puff sends nothing from private projects', String(asked).includes('private'), asked);
 
   // every setting, changed in the window like a person would and checked by what it does
@@ -716,6 +795,27 @@ try {
       spelling: document.querySelector('textarea[aria-label="Note text"]').spellcheck,
       words: /\\d+ words?/.test(document.querySelector('main').textContent),
     })`);
+
+  await openTab('AI');
+  await pick('Chat window', 'Normal panel');
+  await click('input[aria-label="Puff uses Claude Code"]');
+  await until(() => run(`!!document.querySelector('input[aria-label="Let Puff change things"]')`), 'the puff settings');
+  await pick('Model', 'Sonnet');
+  await pick('Answers', 'Detailed');
+  await click('input[aria-label="Let Puff change things"]');
+  check(
+    'the ai settings are kept',
+    (await stored('puffModel')) === 'sonnet' &&
+      (await stored('puffLength')) === 'detailed' &&
+      (await stored('puffWrites')) === false,
+  );
+  // nothing is asked, so this test never talks to an ai
+  await click('input[aria-label="Puff uses Claude Code"]');
+  await closeWindow();
+  await click('[aria-label="Ask Puff about your notes"]');
+  await until(() => run(`!!document.querySelector('${field}')`), 'the normal panel');
+  check('the chat can be a normal panel', !(await run(`!!document.querySelector('.puff-breath, .mascot')`)));
+  await click('[aria-label="Ask Puff"] [aria-label="Close"]');
 
   await openTab('Appearance');
   await pick('Theme', 'Dark');

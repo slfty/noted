@@ -64,7 +64,7 @@ import { changeSettings, defaults, getSettings, resizeText, useSettings } from '
 import { allTemplates } from './lib/templates';
 import { findUpdate, findUpdateNow } from './lib/updates';
 import { type NoteActions, noteMenu } from './noteMenu';
-import type { Access, Note, NoteDraft, Plan, Project, Template } from './types';
+import type { Access, Note, NoteDraft, Plan, Project, Section, Template } from './types';
 
 /** An open note. The note is null until a new one is saved for the first time. */
 interface Opened {
@@ -84,6 +84,7 @@ const showError = (message: string) => void toast.error(message);
 
 export function App() {
   const [projects, setProjects] = useState<Project[] | null>(null);
+  const [sections, setSections] = useState<Section[]>([]);
   const [current, setCurrent] = useState<string | null>(() => localStorage.getItem('project'));
   const [notes, setNotes] = useState<Note[]>([]);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -104,6 +105,7 @@ export function App() {
   const editor = useRef<EditorHandle>(null);
   const loads = useRef(0);
   const keys = useRef(0);
+  const savingSections = useRef<Promise<unknown>>(Promise.resolve());
 
   const project = projects?.find((item) => item.id === current) ?? null;
   const kept = notes.filter((note) => !note.pending);
@@ -114,12 +116,21 @@ export function App() {
     try {
       const found = await api.projects();
       const open = found.find((item) => item.id === current) ?? found[0];
-      const [list, saved] = await Promise.all([open ? api.notes(open.id) : [], api.templates()]);
+      const [list, saved, groups] = await Promise.all([
+        open ? api.notes(open.id) : [],
+        api.templates(),
+        // the projects are still useful without them
+        api.sections().catch((error) => {
+          showError(errorText(error));
+          return [];
+        }),
+      ]);
       // a slower, older load must not replace a newer one
       if (turn !== loads.current) return;
       setProjects(found);
       setNotes(list);
       setTemplates(saved);
+      setSections(groups);
       setCurrent(open?.id ?? null);
     } catch (error) {
       setProjects((old) => old ?? []);
@@ -277,6 +288,15 @@ export function App() {
       await api.setAccess(id, access);
       await load();
     });
+
+  /** Shows the change at once and saves it. One after the other, so the last one wins. */
+  function changeSections(next: Section[]) {
+    // a load that already started would bring the old ones back
+    loads.current++;
+    setSections(next);
+    const save = savingSections.current.then(() => attempt(() => api.saveSections(next)));
+    savingSections.current = save.then((saved) => (saved ? undefined : load()));
+  }
 
   function undoToast(message: string, keys: string[]) {
     toast(message, {
@@ -696,6 +716,8 @@ export function App() {
             <div className={cx('h-full', floating && 'p-2')}>
               <ProjectSidebar
                 projects={projects ?? []}
+                sections={sections}
+                onSections={changeSections}
                 current={current}
                 creating={creating}
                 onCreating={(on) => (on ? startProject() : setCreating(false))}

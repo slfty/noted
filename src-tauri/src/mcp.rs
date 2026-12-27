@@ -55,6 +55,15 @@ fn tools() -> Value {
     ])
 }
 
+#[cfg(test)]
+pub fn only_reads(name: &str) -> bool {
+    let tools = tools();
+    let tool = tools
+        .as_array()
+        .and_then(|t| t.iter().find(|t| t["name"] == name));
+    tool.is_some_and(|t| t["annotations"]["readOnlyHint"] == true)
+}
+
 fn line(note: &Note) -> String {
     format!(
         "- {} [{}/{}]{}",

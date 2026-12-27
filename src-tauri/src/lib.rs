@@ -20,7 +20,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
-use vault::{as_context, Access, Note, Project, Result, Template, Trashed, Vault};
+use vault::{as_context, Access, Note, Project, Result, Section, Template, Trashed, Vault};
 
 const TRAY: &str = "noted";
 const REMEMBERED: StateFlags = StateFlags::SIZE.union(StateFlags::MAXIMIZED);
@@ -50,6 +50,16 @@ struct NewVersion(Mutex<Option<(Update, Vec<u8>)>>);
 #[tauri::command(async)]
 fn list_projects(vault: State<Vault>) -> Result<Vec<Project>> {
     vault.projects()
+}
+
+#[tauri::command(async)]
+fn list_sections(vault: State<Vault>) -> Result<Vec<Section>> {
+    vault.sections()
+}
+
+#[tauri::command(async)]
+fn save_sections(vault: State<Vault>, sections: Vec<Section>) -> Result<()> {
+    vault.save_sections(sections)
 }
 
 #[tauri::command(async)]
@@ -217,8 +227,9 @@ fn ask_puff(
     question: String,
     ids: Vec<String>,
     earlier: Vec<puff::Earlier>,
+    options: puff::Options,
 ) -> Result<puff::Reply> {
-    puff::ask(&vault, &project, &question, &ids, &earlier)
+    puff::ask(&vault, &project, &question, &ids, &earlier, &options)
 }
 
 #[tauri::command(async)]
@@ -502,6 +513,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_projects,
+            list_sections,
+            save_sections,
             create_project,
             set_access,
             earlier_note,

@@ -29,6 +29,7 @@ const SKETCHES: &str = ".sketches";
 const HISTORY: &str = ".history";
 const IMAGES: &str = ".images";
 const TEMPLATES: &str = ".templates";
+const SECTIONS: &str = ".sections.json";
 const MAX_IMAGE: usize = 25_000_000;
 const HANDOFF: &str = ".handoff.md";
 const TRASHED_PROJECTS: &str = ".projects";
@@ -96,6 +97,17 @@ pub struct Project {
     pub pending: usize,
     pub changed: usize,
     pub updated: String,
+}
+
+/// A group of projects in the sidebar. Projects in no section are not listed anywhere.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Section {
+    pub id: String,
+    pub name: String,
+    pub folded: bool,
+    /// Ids in the order they are shown. They stay when a project is in the trash.
+    pub projects: Vec<String>,
 }
 
 /// A deleted note or project that can still come back.
@@ -549,6 +561,30 @@ impl Vault {
         }
         out.sort_by(|a, b| b.updated.cmp(&a.updated).then(a.name.cmp(&b.name)));
         Ok(out)
+    }
+
+    /// The sections of the sidebar, from top to bottom.
+    pub fn sections(&self) -> Result<Vec<Section>> {
+        match fs::read_to_string(self.root.join(SECTIONS)) {
+            Ok(text) => {
+                serde_json::from_str(&text).map_err(|e| format!("{SECTIONS} is damaged: {e}"))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+            Err(e) => Err(io(e)),
+        }
+    }
+
+    pub fn save_sections(&self, mut sections: Vec<Section>) -> Result<()> {
+        // a damaged file may still be worth repairing by hand
+        self.sections()?;
+        for section in &mut sections {
+            section.name = section.name.trim().chars().take(80).collect();
+            if section.name.is_empty() {
+                return Err("Give the section a name.".into());
+            }
+        }
+        let text = serde_json::to_string_pretty(&sections).map_err(|e| e.to_string())?;
+        write_atomic(&self.root.join(SECTIONS), text)
     }
 
     pub fn create_project(&self, name: &str) -> Result<Project> {
@@ -1576,6 +1612,28 @@ mod tests {
         vault.delete_template("Login a b").unwrap();
         assert!(vault.templates().unwrap().is_empty());
         assert!(vault.projects().unwrap().is_empty());
+    }
+
+    #[test]
+    fn sections_keep_their_order() {
+        let (_d, v) = vault();
+        assert!(v.sections().unwrap().is_empty());
+        let section = |id: &str, name: &str| Section {
+            id: id.into(),
+            name: name.into(),
+            projects: vec!["b".into(), "a".into()],
+            ..Default::default()
+        };
+        v.save_sections(vec![section("2", " Work "), section("1", "Home")])
+            .unwrap();
+        let saved = v.sections().unwrap();
+        assert_eq!(saved, vec![section("2", "Work"), section("1", "Home")]);
+        assert!(v.save_sections(vec![section("1", " ")]).is_err());
+        // it is no project, and a damaged file is not overwritten
+        assert!(v.projects().unwrap().iter().all(|p| p.id != SECTIONS));
+        fs::write(v.root().join(SECTIONS), "{").unwrap();
+        assert!(v.sections().is_err() && v.save_sections(Vec::new()).is_err());
+        assert_eq!(fs::read_to_string(v.root().join(SECTIONS)).unwrap(), "{");
     }
 
     #[test]
