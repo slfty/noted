@@ -59,6 +59,15 @@ export interface Project {
   updated: string;
 }
 
+/** A group of projects in the sidebar. */
+export interface Section {
+  id: string;
+  name: string;
+  folded: boolean;
+  /** Ids in the order they are shown. Some can be in the trash. */
+  projects: string[];
+}
+
 /** Text to start a note with. */
 export interface Template {
   name: string;
@@ -82,6 +91,14 @@ export interface Handoff {
 export interface PuffReply {
   text: string;
   masked: number;
+}
+
+/** How Puff uses Claude Code. */
+export interface PuffOptions {
+  /** Empty for the one Claude Code picks. */
+  model: string;
+  writes: boolean;
+  detailed: boolean;
 }
 
 export interface Setup {

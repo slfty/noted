@@ -3,10 +3,26 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { demo } from './demo';
-import type { Access, Handoff, Note, NoteDraft, Project, ProjectColor, PuffReply, Setup, Template, Trashed } from './types';
+import type {
+  Access,
+  Handoff,
+  Note,
+  NoteDraft,
+  Project,
+  ProjectColor,
+  PuffOptions,
+  PuffReply,
+  Section,
+  Setup,
+  Template,
+  Trashed,
+} from './types';
 
 export interface Api {
   projects(): Promise<Project[]>;
+  /** The sections of the sidebar, from top to bottom. */
+  sections(): Promise<Section[]>;
+  saveSections(sections: Section[]): Promise<void>;
   createProject(name: string): Promise<Project>;
   renameProject(project: string, name: string): Promise<void>;
   setAccess(project: string, access: Access): Promise<void>;
@@ -50,6 +66,7 @@ export interface Api {
     question: string,
     ids: string[],
     earlier: { question: string; reply: string }[],
+    options: PuffOptions,
   ): Promise<PuffReply>;
   setup(): Promise<Setup>;
   openFolder(): Promise<void>;
@@ -69,6 +86,8 @@ export interface Api {
 
 const desktop: Api = {
   projects: () => invoke('list_projects'),
+  sections: () => invoke('list_sections'),
+  saveSections: (sections) => invoke('save_sections', { sections }),
   createProject: (name) => invoke('create_project', { name }),
   renameProject: (project, name) => invoke('rename_project', { project, name }),
   setAccess: (project, access) => invoke('set_access', { project, access }),
@@ -99,7 +118,8 @@ const desktop: Api = {
   openReport: (name) => invoke('open_report', { name }),
   copy: (text) => invoke('copy_text', { text }),
   puffReady: () => invoke('puff_ready'),
-  askPuff: (project, question, ids, earlier) => invoke('ask_puff', { project, question, ids, earlier }),
+  askPuff: (project, question, ids, earlier, options) =>
+    invoke('ask_puff', { project, question, ids, earlier, options }),
   setup: () => invoke('setup_info'),
   openFolder: () => invoke('open_folder'),
   showFile: (path) => invoke('show_file', { path }),

@@ -4,6 +4,7 @@ import {
   RiKeyboardLine,
   RiPaletteLine,
   RiQuillPenLine,
+  RiSparklingLine,
   RiSubtractLine,
   type RemixiconComponentType,
 } from '@remixicon/react';
@@ -31,7 +32,7 @@ import { NavRow } from './NavRow';
 import { Scroll } from './Scroll';
 import { TipText } from './Tip';
 
-export type SettingsTab = 'general' | 'look' | 'writing' | 'keys';
+export type SettingsTab = 'general' | 'look' | 'writing' | 'ai' | 'keys';
 
 interface Props {
   tab: SettingsTab;
@@ -45,6 +46,7 @@ const tabs: { id: SettingsTab; label: string; icon: RemixiconComponentType }[] =
   { id: 'general', label: 'General', icon: RiComputerLine },
   { id: 'look', label: 'Appearance', icon: RiPaletteLine },
   { id: 'writing', label: 'Writing', icon: RiQuillPenLine },
+  { id: 'ai', label: 'AI', icon: RiSparklingLine },
   { id: 'keys', label: 'Shortcuts', icon: RiKeyboardLine },
 ];
 
@@ -164,7 +166,10 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
 
   useEffect(() => {
     api.startsWithWindows().then(setStartup, () => {});
-    api.setup().then((setup) => setVersion(setup.version), () => {});
+    api.setup().then(
+      (setup) => setVersion(setup.version),
+      () => {},
+    );
   }, []);
 
   async function changeStartup(enabled: boolean) {
@@ -200,13 +205,24 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
     }
   }
 
-  const toggle = (key: 'research' | 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits' | 'updates' | 'mascot' | 'puffAi', label: string) => (
+  type Switches =
+    | 'research'
+    | 'formatBar'
+    | 'smartPaste'
+    | 'spelling'
+    | 'wordCount'
+    | 'aiEdits'
+    | 'updates'
+    | 'mascot'
+    | 'puffAi'
+    | 'puffWrites';
+  const toggle = (key: Switches, label: string) => (
     <Switch aria-label={label} isSelected={!!settings[key]} onChange={(on) => changeSettings({ [key]: on })} />
   );
 
   function resetLook() {
-    const { theme, accent, sidebar, font, textSize, pageWidth, mascot }: Settings = defaults;
-    changeSettings({ theme, accent, sidebar, font, textSize, pageWidth, mascot });
+    const { theme, accent, sidebar, font, textSize, pageWidth }: Settings = defaults;
+    changeSettings({ theme, accent, sidebar, font, textSize, pageWidth });
     onResetColumns();
   }
 
@@ -248,15 +264,6 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
                 description="Works in every app. Click, then press the new keys."
               >
                 <ShortcutButton value={settings.shortcut} onChange={changeShortcut} />
-              </SettingsRow>
-              <SettingsRow label="Show AI edits" description="Point out which notes an AI wrote or changed.">
-                {toggle('aiEdits', 'Show AI edits')}
-              </SettingsRow>
-              <SettingsRow
-                label="Puff uses Claude Code"
-                description="Puff can then answer, write and change notes, and create projects. Your question and notes from shared projects go to Anthropic. Never from private ones."
-              >
-                {toggle('puffAi', 'Puff uses Claude Code')}
               </SettingsRow>
               <SettingsRow label="Look for updates" description="Asks GitHub now and then. You decide when to install.">
                 {toggle('updates', 'Look for updates')}
@@ -334,9 +341,6 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
                   onChange={(pageWidth) => changeSettings({ pageWidth })}
                 />
               </SettingsRow>
-              <SettingsRow label="Show Puff" description="The character in the corner that searches your notes.">
-                {toggle('mascot', 'Show Puff')}
-              </SettingsRow>
               <SettingsRow label="Reset" description="Go back to the original look and column sizes.">
                 <Button variant="secondary" size="small" onClick={resetLook}>
                   Reset appearance
@@ -357,6 +361,57 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
                 {toggle('spelling', 'Check spelling')}
               </SettingsRow>
               <SettingsRow label="Word count">{toggle('wordCount', 'Word count')}</SettingsRow>
+            </SettingsCard>
+          )}
+
+          {tab === 'ai' && (
+            <SettingsCard className="*:border-b-0">
+              <SettingsRow label="Show AI edits" description="Point out which notes an AI wrote or changed.">
+                {toggle('aiEdits', 'Show AI edits')}
+              </SettingsRow>
+              <SettingsRow label="Show Puff" description="The helper in the corner that searches your notes.">
+                {toggle('mascot', 'Show Puff')}
+              </SettingsRow>
+              <SettingsRow label="Chat window" description="Puff as a blue cloud, or a normal panel.">
+                <Choice
+                  label="Chat window"
+                  value={settings.puffStyle}
+                  options={{ cloud: 'Cloud', panel: 'Normal panel' }}
+                  onChange={(puffStyle) => changeSettings({ puffStyle })}
+                />
+              </SettingsRow>
+              <SettingsRow
+                label="Puff uses Claude Code"
+                description="Puff can then answer you. Your question and notes from shared projects go to Anthropic. Never from private ones."
+              >
+                {toggle('puffAi', 'Puff uses Claude Code')}
+              </SettingsRow>
+              {settings.puffAi && (
+                <>
+                  <SettingsRow
+                    label="Let Puff change things"
+                    description="Write and change notes and create projects, when you ask for it. The AI access of a project still counts."
+                  >
+                    {toggle('puffWrites', 'Let Puff change things')}
+                  </SettingsRow>
+                  <SettingsRow label="Model" description="Larger models are slower and use more of your plan.">
+                    <Choice
+                      label="Model"
+                      value={settings.puffModel}
+                      options={{ auto: 'Automatic', haiku: 'Haiku', sonnet: 'Sonnet', opus: 'Opus' }}
+                      onChange={(puffModel) => changeSettings({ puffModel })}
+                    />
+                  </SettingsRow>
+                  <SettingsRow label="Answers">
+                    <Choice
+                      label="Answers"
+                      value={settings.puffLength}
+                      options={{ short: 'Short', detailed: 'Detailed' }}
+                      onChange={(puffLength) => changeSettings({ puffLength })}
+                    />
+                  </SettingsRow>
+                </>
+              )}
             </SettingsCard>
           )}
 

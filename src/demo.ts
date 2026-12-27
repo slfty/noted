@@ -1,6 +1,6 @@
 import type { Api } from './api';
 import { toSvg } from './lib/sketch';
-import type { Note, Project, Template, Trashed } from './types';
+import type { Note, Project, Section, Template, Trashed } from './types';
 
 const minutes = (n: number) => new Date(Date.now() - n * 60_000).toISOString();
 
@@ -194,6 +194,8 @@ function throwAway(item: Omit<Trashed, 'key'>, restore: () => void) {
   return key;
 }
 
+let sections: Section[] = [{ id: 'demo', name: 'Clients', folded: false, projects: ['acme-teams'] }];
+
 const listeners = new Set<() => void>();
 const changed = () => listeners.forEach((callback) => callback());
 const copyOf = (list: Note[]) => list.map((item) => ({ ...item }));
@@ -209,6 +211,13 @@ export const demo: Api = {
         changed: own.filter((item) => item.changed_by).length,
       };
     });
+  },
+  async sections() {
+    return sections;
+  },
+  async saveSections(next) {
+    sections = next;
+    changed();
   },
   async createProject(name) {
     const project = {
@@ -369,7 +378,7 @@ export const demo: Api = {
     return {
       program: 'C:\\Program Files\\Noted\\noted.exe',
       folder: 'Documents\\Noted',
-      version: '0.3.0',
+      version: '0.4.0',
       shortcut: 'Ctrl+Shift+Space',
     };
   },

@@ -22,6 +22,12 @@ export interface Settings {
   mascot: boolean;
   /** Puff answers with the user's own Claude Code. Off until they turn it on. */
   puffAi: boolean;
+  /** The chat is a blue cloud, or a normal panel in the colors of the app. */
+  puffStyle: 'cloud' | 'panel';
+  puffModel: 'auto' | 'haiku' | 'sonnet' | 'opus';
+  /** Puff may change notes and create projects, where the access of the project allows it. */
+  puffWrites: boolean;
+  puffLength: 'short' | 'detailed';
   pageWidth: 'normal' | 'wide' | 'full';
   sort: 'created' | 'updated' | 'title';
   formatBar: boolean;
@@ -47,6 +53,10 @@ export const defaults: Settings = {
   textSize: 15,
   mascot: true,
   puffAi: false,
+  puffStyle: 'cloud',
+  puffModel: 'auto',
+  puffWrites: true,
+  puffLength: 'short',
   pageWidth: 'normal',
   sort: 'created',
   formatBar: true,
