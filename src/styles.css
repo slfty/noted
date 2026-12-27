@@ -1,0 +1,377 @@
+@import 'tailwindcss';
+@import './styles/theme.css';
+@import './styles/typography.css';
+
+/* the theme can differ from the system, so it follows a class */
+@custom-variant dark (&:is(.dark, .dark *));
+
+/* BoardUI in black and white. each pair is light, then dark */
+:root {
+  color-scheme: light dark;
+  --font-inter: 'Inter Variable';
+  --font-mono-source: 'JetBrains Mono Variable';
+  --note-size: 15px;
+  --note-font: var(--font-sans);
+  --page-width: 48rem;
+
+  --next: light-dark(#b45309, #fbbf24);
+  --worked: light-dark(#15803d, #4ade80);
+  --dead-end: light-dark(#dc2626, #f87171);
+
+  /* text on a filled button, and colored text on the page */
+  --on-accent: light-dark(#ffffff, #0a0a0a);
+  --accent-text: var(--color-accent-600);
+
+  --color-accent-50: light-dark(#fafafa, #1a1a1a);
+  --color-accent-100: light-dark(#f2f2f2, #242424);
+  --color-accent-200: light-dark(#e5e5e5, #303030);
+  --color-accent-300: light-dark(#d4d4d4, #404040);
+  --color-accent-400: light-dark(#404040, #ffffff);
+  --color-accent-500: light-dark(#2b2b2b, #fafafa);
+  --color-accent-600: light-dark(#0a0a0a, #dedede);
+  --color-accent-700: light-dark(#000000, #c8c8c8);
+  --color-accent-800: light-dark(#000000, #ffffff);
+
+  --color-text-primary: light-dark(#0a0a0a, #fafafa);
+  --color-text-secondary: light-dark(#5c5c5c, #a3a3a3);
+  --color-text-tertiary: light-dark(#757575, #858585);
+  --color-foreground-icon-secondary: var(--color-text-secondary);
+
+  --color-background-full: light-dark(#ffffff, #0a0a0a);
+  --color-background-primary-default: light-dark(#ffffff, #161616);
+  --color-background-primary-hover: light-dark(#f7f7f7, #212121);
+  --color-background-secondary-default: light-dark(#f7f7f7, #121212);
+  --color-background-secondary-hover: light-dark(#ebebeb, #202020);
+  --color-background-tertiary-default: light-dark(#efefef, #212121);
+  --color-segmented-control-background: light-dark(#f2f2f2, #161616);
+  --color-segmented-control-selected-background: light-dark(#ffffff, #303030);
+  --color-dropdown-item-hover-background: light-dark(#f2f2f2, #262626);
+  --color-border-button-default: light-dark(#e2e2e2, #2e2e2e);
+  --color-kbd-background: light-dark(#ebebeb, #2e2e2e);
+  --color-kbd-foreground: var(--color-text-secondary);
+  --color-separator-border: light-dark(#e8e8e8, #232323);
+  --color-control-indicator-background: light-dark(#ffffff, #a3a3a3);
+  --color-control-indicator-background-subtle: light-dark(#f7f7f7, #a3a3a3);
+
+  /* icon buttons stay quiet until the mouse is over them */
+  --color-button-ghost-background: transparent;
+  --color-button-ghost-disabled: transparent;
+  --color-button-ghost-hover: var(--color-background-secondary-hover);
+  --color-button-ghost-active: light-dark(#d4d4d4, #404040);
+  --color-button-ghost-foreground: var(--color-text-secondary);
+  --color-button-ghost-disabled-foreground: light-dark(#c4c4c4, #4a4a4a);
+}
+
+/* the second color is for the filled row of the open project */
+[data-color] {
+  --project: light-dark(var(--day), var(--night));
+}
+
+[aria-current='true'] > [data-color] {
+  --project: light-dark(var(--night), var(--day));
+}
+
+:root[data-accent] nav [aria-current='true'] > [data-color] {
+  --project: #ffffff;
+}
+
+[data-color='red'] {
+  --day: #dc2626;
+  --night: #f87171;
+}
+
+[data-color='orange'] {
+  --day: #ea580c;
+  --night: #fb923c;
+}
+
+[data-color='yellow'] {
+  --day: #ca8a04;
+  --night: #facc15;
+}
+
+[data-color='green'] {
+  --day: #16a34a;
+  --night: #4ade80;
+}
+
+[data-color='teal'] {
+  --day: #0d9488;
+  --night: #2dd4bf;
+}
+
+[data-color='blue'] {
+  --day: #2563eb;
+  --night: #60a5fa;
+}
+
+[data-color='violet'] {
+  --day: #7c3aed;
+  --night: #a78bfa;
+}
+
+[data-color='pink'] {
+  --day: #db2777;
+  --night: #f472b6;
+}
+
+/* a color picked in the settings replaces the black */
+:root[data-accent] {
+  --on-accent: #ffffff;
+  --accent-text: light-dark(var(--accent), color-mix(in oklab, var(--accent), white 45%));
+
+  --color-accent-50: color-mix(in oklab, var(--accent) 6%, var(--color-background-full));
+  --color-accent-100: color-mix(in oklab, var(--accent) 12%, var(--color-background-full));
+  --color-accent-200: color-mix(in oklab, var(--accent) 22%, var(--color-background-full));
+  --color-accent-300: color-mix(in oklab, var(--accent) 36%, var(--color-background-full));
+  --color-accent-400: color-mix(in oklab, var(--accent), white 6%);
+  --color-accent-500: var(--accent);
+  --color-accent-600: color-mix(in oklab, var(--accent), black 12%);
+  --color-accent-700: color-mix(in oklab, var(--accent), black 24%);
+  --color-accent-800: var(--accent-text);
+}
+
+/* the black theme turns its buttons white in the dark, so their text turns black */
+.bg-button-primary,
+.bg-linear-to-b.from-accent-500 {
+  --color-text-white: var(--on-accent);
+}
+
+/* the same goes for the knob of a switch that is on */
+.dark [data-selected] {
+  --color-control-indicator-background: var(--on-accent);
+  --color-control-indicator-background-subtle: var(--on-accent);
+}
+
+:is(.text-accent-500, .text-accent-600) {
+  color: var(--accent-text);
+}
+
+@theme inline {
+  --color-on-accent: var(--on-accent);
+  --color-next: var(--next);
+  --color-worked: var(--worked);
+  --color-dead-end: var(--dead-end);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-separator-border);
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-button-default) transparent;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--color-background-full);
+    color: var(--color-text-primary);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  code,
+  pre {
+    font: 13px/1.6 var(--font-mono);
+    font-variant-ligatures: none;
+    letter-spacing: 0;
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    display: none;
+  }
+}
+
+@layer components {
+  /* formatted note text */
+
+  .markdown {
+    font-family: var(--note-font);
+    font-size: var(--note-size);
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+  }
+
+  /* keep line breaks the way they were typed */
+  .markdown p {
+    white-space: pre-line;
+  }
+
+  .markdown > * + * {
+    margin-top: 12px;
+  }
+
+  .markdown :is(h1, h2, h3, h4) {
+    font-size: 1.05em;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .markdown h1 {
+    font-size: 1.5em;
+    letter-spacing: -0.02em;
+  }
+
+  .markdown h2 {
+    font-size: 1.25em;
+    letter-spacing: -0.01em;
+  }
+
+  .markdown > * + :is(h1, h2, h3) {
+    margin-top: 24px;
+  }
+
+  .markdown hr {
+    margin-block: 24px;
+  }
+
+  .markdown li > :is(ul, ol) {
+    margin-block: 2px;
+  }
+
+  .markdown li + li {
+    margin-top: 3px;
+  }
+
+  /* checklists */
+  .markdown .contains-task-list {
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .markdown .task-list-item .contains-task-list {
+    padding-left: 25px;
+  }
+
+  .markdown input[type='checkbox'] {
+    width: 16px;
+    height: 16px;
+    margin-right: 9px;
+    vertical-align: -2.5px;
+    accent-color: var(--color-accent-500);
+  }
+
+  .markdown .task-list-item:has(> input:checked) {
+    color: var(--color-text-secondary);
+    text-decoration: line-through;
+  }
+
+  .markdown ul {
+    padding-left: 20px;
+    list-style: disc;
+  }
+
+  .markdown ol {
+    padding-left: 20px;
+    list-style: decimal;
+  }
+
+  .markdown a {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .markdown blockquote {
+    padding-left: 12px;
+    border-left: 2px solid var(--color-border-button-default);
+    color: var(--color-text-secondary);
+  }
+
+  .markdown table {
+    display: block;
+    overflow-x: auto;
+    font-size: 0.93em;
+  }
+
+  .markdown :is(td, th) {
+    padding: 4px 10px;
+    border: 1px solid var(--color-separator-border);
+    text-align: left;
+  }
+
+  .markdown code {
+    font-size: 0.87em;
+  }
+
+  .markdown pre {
+    font-size: inherit;
+  }
+
+  .markdown :not(pre) > code {
+    padding: 2px 5px;
+    border-radius: 0.3rem;
+    background: var(--color-background-tertiary-default);
+  }
+
+  .markdown pre {
+    max-height: 340px;
+    padding: 12px 14px;
+    overflow: auto;
+    border-radius: 12px;
+    background: var(--color-background-secondary-default);
+  }
+
+  /* every line of a comparison starts with its mark */
+  .markdown .language-diff {
+    white-space: pre-wrap;
+  }
+
+  .hljs-keyword,
+  .hljs-built_in,
+  .hljs-deletion {
+    color: var(--dead-end);
+  }
+
+  .hljs-string,
+  .hljs-addition {
+    color: var(--worked);
+  }
+
+  .hljs-attr,
+  .hljs-title,
+  .hljs-number,
+  .hljs-literal {
+    color: var(--color-text-primary);
+  }
+
+  .hljs-comment {
+    color: var(--color-text-secondary);
+  }
+}
+
+/* a hand over everything that can be clicked. it sits outside the layers to win over the components */
+:is(
+  button,
+  summary,
+  label[for],
+  input[type='checkbox'],
+  [role='button'],
+  [role='menuitem'],
+  [role='option'],
+  [role='tab'],
+  [role='switch']
+):not(:disabled, [data-disabled='true'], [draggable='true']:active) {
+  cursor: pointer;
+}
+
+[draggable='true']:active {
+  cursor: grabbing;
+}
+
+:is(button, input):disabled {
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

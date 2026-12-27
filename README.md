@@ -1,0 +1,90 @@
+<p align="center">
+  <img src="icon.png" width="96" alt="">
+</p>
+
+<h1 align="center">Noted</h1>
+
+<p align="center">A notebook you share with your AI tools.</p>
+
+![Noted with a list of notes and an open request](docs/screenshot.png)
+
+When you work on something for days, half of it is remembering what you already tried. Noted keeps track of that for you and for the AI you work with, so neither of you walks into the same dead end twice.
+
+It's made for developers and security researchers. Your notes are plain Markdown files on your own computer, with no account and no tracking.
+
+## What you can do
+
+**Pick up where you left off.** Mark notes as next step, worked or dead end. "Where was I?" shows you the state of a project in seconds.
+
+**Paste anything.** Requests, curl commands, JSON, diffs and stack traces are formatted for you. Screenshots go straight into the note.
+
+**Work with your AI.** Let it read your notes, suggest new ones or edit them. You see what it changed in your notes and can undo it.
+
+**Plan and sketch.** Move notes between to do, doing and done, give them a due day, or draw a quick diagram.
+
+**Write it up.** Turn your notes into a bug report with steps, impact and proof.
+
+**Write things down quickly.** Press `Ctrl+Shift+Space` in any app to save a thought while Noted is running.
+
+## Get started
+
+There is no download yet, so you build it yourself. You need [Bun](https://bun.sh), [Rust](https://rustup.rs) and the [Tauri requirements](https://tauri.app/start/prerequisites/).
+
+```sh
+git clone https://github.com/slfty/noted.git
+cd noted
+bun install
+bun run tauri build
+```
+
+The installer is then in `src-tauri/target/release/bundle/nsis`. It isn't signed, so Windows may show a warning. Noted has only been tested on Windows.
+
+## Connect your AI
+
+Click **Connect AI** in the app and pick yours. There are steps for Claude, ChatGPT and Codex, Cursor, VS Code and Gemini CLI. Other apps work too, if they support local MCP servers. AI websites can't connect, because Noted only runs on your computer.
+
+You decide for each project what an AI may do:
+
+| Access | What it means |
+| --- | --- |
+| Private | AIs can't see the project. This is the default. |
+| Read and suggest | They can read notes. You accept or discard what they add. |
+| Read and edit | They can also write, change, move and trash notes. |
+
+## Good to know about privacy
+
+- What an AI reads goes to the company behind it.
+- Common keys, tokens, cookies and passwords are hidden before an AI sees them. This can miss unusual ones, and it doesn't hide names or email addresses.
+- Nothing is hidden inside pictures. AIs don't get to see them, but check them before you share a report.
+- Notes can contain text from websites that tries to trick an AI. Noted tells AIs not to follow it, but that's no guarantee.
+- Your files are not encrypted.
+
+## Your files
+
+Everything is in `Documents/Noted`, with one folder per project. You can open the notes in any editor, and changes show up right away. Deleted notes stay in the trash until you empty it.
+
+## Shortcuts
+
+| Keys | |
+| --- | --- |
+| `Ctrl+K` | Search and commands |
+| `Ctrl+N` | New note |
+| `Ctrl+Shift+Space` | Quick note from any app |
+| `Ctrl+Shift+B` | Show or hide projects |
+| `Ctrl+,` | Settings, with all other shortcuts |
+
+## Development
+
+```sh
+bun run app     # start the app
+bun run dev     # only the interface, with sample notes
+bun run test    # interface tests
+cargo test --manifest-path src-tauri/Cargo.toml
+bun e2e.ts src-tauri/target/release/noted.exe    # test the built app
+```
+
+The app is built with [Tauri](https://tauri.app), React and Rust. The interface uses components from [BoardUI](https://github.com/BoardUI/boardui).
+
+## License
+
+[MIT](LICENSE). BoardUI is MIT too, and its license is in [`src/components/base/LICENSE`](src/components/base/LICENSE).

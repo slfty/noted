@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Noted",
+  "version": "0.1.0",
+  "identifier": "de.heliumlabs.noted",
+  "build": {
+    "beforeDevCommand": "bun run dev",
+    "devUrl": "http://localhost:4250",
+    "beforeBuildCommand": "bun run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      { "label": "main", "title": "Noted", "width": 1240, "height": 800, "minWidth": 820, "minHeight": 520, "decorations": false, "dragDropEnabled": false },
+      { "label": "capture", "title": "Quick capture", "width": 600, "height": 240, "visible": false, "decorations": false, "alwaysOnTop": true, "skipTaskbar": true, "minWidth": 440, "minHeight": 200, "center": true, "dragDropEnabled": false }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+  }
+}

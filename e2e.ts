@@ -1,0 +1,657 @@
+// drives the real app and the mcp server against a throwaway notes folder
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const exe = process.argv[2] ?? 'src-tauri/target/debug/noted.exe';
+const folder = mkdtempSync(join(tmpdir(), 'noted-test-'));
+const port = 9333;
+const env = {
+  ...process.env,
+  NOTED_DIR: join(folder, 'notes'),
+  NOTED_REPORT_DIR: join(folder, 'reports'),
+  WEBVIEW2_USER_DATA_FOLDER: join(folder, 'webview'),
+  WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
+};
+
+// start with a remembered window size, and put the real one back afterwards
+const sizes = join(process.env.APPDATA!, 'de.heliumlabs.noted', '.window-state.json');
+const realSizes = existsSync(sizes) ? readFileSync(sizes) : null;
+const place = {
+  x: 0,
+  y: 0,
+  prev_x: 0,
+  prev_y: 0,
+  maximized: false,
+  visible: true,
+  decorated: false,
+  fullscreen: false,
+};
+mkdirSync(join(sizes, '..'), { recursive: true });
+writeFileSync(sizes, JSON.stringify({ main: { width: 1700, height: 1000, ...place } }));
+
+const app = Bun.spawn([exe], { env, stdout: 'inherit', stderr: 'inherit' });
+let second: typeof app | undefined;
+const mcp = Bun.spawn([exe, 'mcp'], { env, stdin: 'pipe', stdout: 'pipe', stderr: 'inherit' });
+
+let failed = 0;
+function check(name: string, passed: boolean, detail: unknown = '') {
+  console.log(passed ? 'ok  ' : 'FAIL', name, passed ? '' : detail);
+  if (!passed) failed++;
+}
+
+async function until<T>(find: () => Promise<T | null | undefined | false>, what: string): Promise<T> {
+  const end = Date.now() + 15_000;
+  while (Date.now() < end) {
+    const found = await find().catch(() => null);
+    if (found) return found;
+    await Bun.sleep(100);
+  }
+  throw new Error(`Timed out: ${what}`);
+}
+
+async function connect(page: { webSocketDebuggerUrl: string }) {
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((done) => (socket.onopen = done));
+  const waiting = new Map<number, (reply: any) => void>();
+  let next = 0;
+  socket.onmessage = ({ data }) => {
+    const reply = JSON.parse(String(data));
+    waiting.get(reply.id)?.(reply);
+  };
+  return async (expression: string) => {
+    const id = ++next;
+    const reply = await new Promise<any>((done) => {
+      waiting.set(id, done);
+      socket.send(
+        JSON.stringify({
+          id,
+          method: 'Runtime.evaluate',
+          params: { expression, awaitPromise: true, returnByValue: true },
+        }),
+      );
+    });
+    if (reply.result.exceptionDetails) throw new Error(JSON.stringify(reply.result.exceptionDetails));
+    return reply.result.result.value;
+  };
+}
+
+const reader = mcp.stdout.getReader();
+let buffer = '';
+let calls = 0;
+async function ask(method: string, params: object = {}) {
+  mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: ++calls, method, params })}\n`);
+  mcp.stdin.flush();
+  while (!buffer.includes('\n')) buffer += new TextDecoder().decode((await reader.read()).value);
+  const line = buffer.slice(0, buffer.indexOf('\n'));
+  buffer = buffer.slice(line.length + 1);
+  return JSON.parse(line).result;
+}
+const tool = async (name: string, args: object = {}) =>
+  (await ask('tools/call', { name, arguments: args })).content[0].text as string;
+
+try {
+  const pages = await until(async () => {
+    const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+    return list.filter((page: any) => page.type === 'page').length >= 2 && list;
+  }, 'both windows');
+
+  let main: Awaited<ReturnType<typeof connect>> | undefined;
+  let capture: Awaited<ReturnType<typeof connect>> | undefined;
+  for (const page of pages) {
+    const run = await connect(page);
+    await until(() => run(`!!document.querySelector('main')`), 'the interface');
+    if (await run(`!!document.querySelector('[aria-label="Quick note"]')`)) capture = run;
+    else main = run;
+  }
+  if (!main || !capture) throw new Error('A window is missing');
+  const run = main;
+  const call = (name: string, args: object = {}) =>
+    run(`window.__TAURI_INTERNALS__.invoke('${name}', ${JSON.stringify(args)})`);
+  const shows = (selector: string, text: string) =>
+    until(
+      () =>
+        run(
+          `[...document.querySelectorAll('${selector}')].some((el) => el.textContent.includes(${JSON.stringify(text)}))`,
+        ),
+      text,
+    );
+
+  const row = '[aria-label="Notes"] [role=listitem]';
+  const openRow = (text: string) =>
+    run(
+      `[...document.querySelectorAll('${row} button')].find((el) => el.textContent.includes(${JSON.stringify(text)})).click()`,
+    );
+  const type = (label: string, text: string) =>
+    run(`(() => {
+      const area = document.querySelector('textarea[aria-label="${label}"]');
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, ${JSON.stringify(text)});
+      area.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+
+  const press = (key: string, shiftKey = false) =>
+    run(
+      `window.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}', ctrlKey: true, shiftKey: ${shiftKey}, bubbles: true }))`,
+    );
+  const click = (selector: string) => run(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  const clickText = (selector: string, text: string) =>
+    run(
+      `[...document.querySelectorAll('${selector}')].find((el) => el.textContent.trim() === ${JSON.stringify(text)}).click()`,
+    );
+  const choose = async (words: string) => {
+    await press('k');
+    await until(() => run(`!!document.querySelector('[role=dialog] input[type=search]')`), 'the palette');
+    await run(`(() => {
+      const input = document.querySelector('[role=dialog] input[type=search]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(words)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+    await until(
+      () =>
+        run(`document.querySelector('[role=dialog] [role=menuitem]')?.textContent.includes(${JSON.stringify(words)})`),
+      words,
+    );
+    await run(`document.querySelector('[role=dialog] [role=menuitem]').click()`);
+  };
+
+  check('starts empty', await run(`document.body.textContent.includes('Welcome to Noted')`));
+
+  const width = await run(`Math.round(innerWidth * devicePixelRatio)`);
+  check('the window size is remembered', Math.abs(width - 1700) < 4, width);
+
+  const project = await call('create_project', { name: 'Test Target' });
+  await shows('h1', 'Test Target');
+  check('a new project appears by itself', true);
+
+  const saved = await call('save_note', {
+    note: { project: project.id, body: 'Invite check password=hunter2', kind: 'note', status: 'dead-end' },
+  });
+  await shows(row, 'Invite check');
+  check('a new note appears by itself', true);
+
+  const notesFolder = join(env.NOTED_DIR, project.id);
+  writeFileSync(join(notesFolder, 'outside.md'), '# From another editor');
+  await shows(row, 'outside');
+  check('files from other editors show up live', true);
+
+  await ask('initialize', { protocolVersion: '2025-06-18', clientInfo: { name: 'claude-code' } });
+  check('private projects are hidden from ais', !(await tool('list_projects')).includes('Test Target'));
+
+  const giveAccess = async (access: string, listed: string) => {
+    await choose('Where was I?');
+    const list = `[...document.querySelectorAll('main button')].find((el) =>
+      (el.getAttribute('aria-label') ?? el.parentElement.getAttribute('aria-label'))?.includes('AI access'))`;
+    await until(() => run(`!!${list}`), 'the access list');
+    await run(`${list}.click()`);
+    await until(() => run(`!!document.querySelector('[role=option]')`), 'the access levels');
+    await clickText('[role=option]', access);
+    await until(async () => (await tool('list_projects')).includes(listed), access);
+  };
+  await giveAccess('Read and suggest', 'read only');
+  check('sharing works from the interface', true);
+
+  const text = await tool('read_note', { project: project.id, note: saved.id });
+  check('ais see masked text', text.includes('Invite check') && !text.includes('hunter2'), text);
+
+  await tool('add_note', {
+    project: project.id,
+    title: 'Look at the feed',
+    body: 'Because of the invite',
+    status: 'next',
+  });
+  await shows(row, 'Look at the feed');
+  await openRow('Look at the feed');
+  await shows('main', 'Claude suggested this note');
+  check('suggestions appear live', true);
+
+  await run(`[...document.querySelectorAll('main button')].find((el) => el.textContent === 'Keep').click()`);
+  await until(async () => !(await run(`document.body.textContent.includes('Claude suggested this note')`)), 'keeping');
+  check('kept suggestions join the notes', true);
+
+  const onDisk = () => readFileSync(join(notesFolder, `${saved.id}.md`), 'utf8').replaceAll('\r', '');
+  const line = 'Invite check password=[MASKED_SECRET_1]';
+  const edit = { project: project.id, note: saved.id, old_text: line, new_text: `${line}\nchecked again` };
+  await tool('edit_note', edit);
+  check('ais cannot edit without permission', !onDisk().includes('checked again'));
+  await giveAccess('Read and edit', 'you can edit');
+  const edited = await tool('edit_note', edit);
+  check(
+    'an edit by an ai keeps the hidden value',
+    onDisk().includes('password=hunter2\nchecked again') && !onDisk().includes('MASKED'),
+    edited,
+  );
+  await openRow('Invite check');
+  await shows('main', 'Claude changed this note');
+  await clickText('main button', 'See changes');
+  await shows('[role=dialog] pre', '+ checked again');
+  await clickText('[role=dialog] button', 'Undo changes');
+  await until(async () => !onDisk().includes('checked again') && onDisk().includes('hunter2'), 'undoing');
+  await until(async () => !(await run(`document.body.textContent.includes('Claude changed this note')`)), 'the note');
+  check('changes by an ai can be seen and undone', readdirSync(join(env.NOTED_DIR, '.trash', project.id)).length === 1);
+
+  const files = () => readdirSync(notesFolder).filter((name) => name.endsWith('.md'));
+  const before = files().length;
+  await run(`document.querySelector('[aria-label="New note"]').click()`);
+  await until(() => run(`!!document.querySelector('textarea[aria-label="Note text"]')`), 'the editor');
+  await type('Note text', 'Typed here');
+  await shows(row, 'Typed here');
+  await type('Note text', 'Typed here\nand saved again');
+  await until(
+    async () => files().some((name) => readFileSync(join(notesFolder, name), 'utf8').includes('and saved again')),
+    'autosave',
+  );
+  check('a new note saves itself once', files().length === before + 1);
+
+  await openRow('outside');
+  const has = (text: string) => async () =>
+    files().some((name) => readFileSync(join(notesFolder, name), 'utf8').replaceAll('\r', '').includes(text));
+  await until(has('---\n\nand saved again'), 'the title');
+  check('the first line becomes the title', await has('title: "Typed here"')());
+
+  const conflict = await call('save_note', { note: { ...saved, rev: 'old' } }).catch(String);
+  check('stale edits are refused', String(conflict).includes('conflict'), conflict);
+
+  const handoff = await call('preview_handoff', { project: project.id, ids: [saved.id] });
+  check('the preview is masked', handoff.masked === 1 && !handoff.text.includes('hunter2'), handoff);
+
+  const inTrash = () => readdirSync(join(env.NOTED_DIR, '.trash', project.id)).length;
+  const trashBefore = inTrash();
+  const trashed = await call('trash_note', { project: project.id, id: saved.id });
+  await until(
+    () => run(`![...document.querySelectorAll('${row}')].some((el) => el.textContent.startsWith('Invite check'))`),
+    'removal',
+  );
+  check('the trash keeps the file', inTrash() === trashBefore + 1);
+
+  await call('restore', { key: trashed });
+  await shows(row, 'Invite check');
+  check('a note comes back from the trash', inTrash() === trashBefore);
+
+  const file = readdirSync(notesFolder).find((name) => name.includes('look-at-the-feed'));
+  const raw = file ? readFileSync(join(notesFolder, file), 'utf8') : '';
+  check('notes are plain markdown', raw.startsWith('---\ntitle: "Look at the feed"') && !raw.includes('pending'), raw);
+
+  const outside = () => readFileSync(join(notesFolder, 'outside.md'), 'utf8').replaceAll('\r', '');
+  await openRow('outside');
+  await choose('Mark as worked');
+  await until(
+    async () => /status: "?worked/.test(readFileSync(join(notesFolder, 'outside.md'), 'utf8')),
+    'the new status',
+  );
+  check('the command palette changes the open note', true);
+
+  await click('main [aria-label="Pin to the top"]');
+  await until(async () => /pinned: true/.test(outside()), 'the pin');
+  await shows('[aria-label="Notes"]', 'Pinned');
+  check('notes can be pinned', true);
+
+  await click('main [aria-label^="Checklist"]');
+  await until(async () => outside().includes('- [ ]'), 'the checklist');
+  await type('Note text', 'Intro\n\n- [ ] first task');
+  await until(async () => outside().includes('first task'), 'the task');
+  await run(`document
+    .querySelector('textarea[aria-label="Note text"]')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))`);
+  await until(() => run(`!!document.querySelector('.markdown input[type=checkbox]')`), 'the checkbox');
+  await click('.markdown input[type=checkbox]');
+  await until(async () => outside().includes('- [x] first task'), 'the tick');
+  check('the formatting bar and checklists work', true);
+
+  await click('[aria-label="Add a sketch"]');
+  await until(() => run(`!!document.querySelector('[role=dialog] svg[viewBox="0 0 960 540"]')`), 'the drawing area');
+  // react needs a moment between the events, like with a real mouse
+  await run(`(async () => {
+    const area = document.querySelector('[role=dialog] svg[viewBox="0 0 960 540"]');
+    const { left, top } = area.getBoundingClientRect();
+    area.setPointerCapture = () => {};
+    for (const [type, x, y] of [['down', 60, 60], ['move', 120, 90], ['move', 180, 140], ['up', 180, 140]]) {
+      const place = { clientX: left + x, clientY: top + y };
+      area.dispatchEvent(new PointerEvent('pointer' + type, { bubbles: true, pointerId: 1, buttons: 1, ...place }));
+      await new Promise((done) => setTimeout(done, 30));
+    }
+  })()`);
+  await until(() => run(`!!document.querySelector('[role=dialog] svg[viewBox="0 0 960 540"] path')`), 'a line');
+  await clickText('[role=dialog] button', 'Save sketch');
+  await until(async () => outside().includes('![Sketch]'), 'the sketch');
+  await until(() => run(`!!document.querySelector('.markdown svg path')`), 'the picture');
+  check(
+    'sketches are saved as svg files',
+    readdirSync(join(env.NOTED_DIR, '.sketches')).some((name) => name.endsWith('.svg')),
+  );
+
+  const pastePicture = (area: string) => `(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 40;
+    const picture = await new Promise((done) => canvas.toBlob(done));
+    const data = new DataTransfer();
+    data.items.add(new File([picture], 'image.png', { type: 'image/png' }));
+    const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+    document.querySelector('textarea[aria-label="${area}"]').dispatchEvent(event);
+  })()`;
+  await choose('New from template: Finding');
+  await until(() => run(`document.activeElement?.getAttribute('aria-label') === 'Title'`), 'the template');
+  await run(`document.execCommand('insertText', false, 'Token leak')`);
+  await type('Note text', '## Summary\n\nThe page shows token=abcd1234.\n\n## Steps to reproduce\n\n1. Open it');
+  await run(pastePicture('Note text'));
+  await until(has('![Screenshot](../.images/'), 'the screenshot');
+  await run(`document
+    .querySelector('textarea[aria-label="Note text"]')
+    .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }))`);
+  await until(() => run(`document.querySelector('.markdown img')?.naturalWidth === 40`), 'the picture on screen');
+  check('screenshots can be pasted into a template', await has('title: "Token leak"')());
+
+  await choose('Write a bug report');
+  const report = '[role=dialog] textarea[aria-label="Bug report"]';
+  await until(() => run(`document.querySelector('${report}')?.value.startsWith('# Token leak')`), 'the report');
+  const reportText = await run(`document.querySelector('${report}').value`);
+  check(
+    'a bug report hides secrets and keeps the steps',
+    !reportText.includes('abcd1234') && reportText.includes('1. Open it') && reportText.includes('## Impact'),
+    reportText,
+  );
+  await clickText('[role=dialog] button', 'Save to Downloads');
+  const reportFolder = join(env.NOTED_REPORT_DIR, 'token-leak');
+  await until(async () => existsSync(join(reportFolder, 'report.md')), 'the report folder');
+  const [picture] = readdirSync(reportFolder).filter((name) => name.endsWith('.png'));
+  check(
+    'a saved report brings its pictures',
+    !!picture && readFileSync(join(reportFolder, 'report.md'), 'utf8').includes(`](${picture})`),
+  );
+
+  await click('main [aria-label="More actions"]');
+  await until(() => run(`!!document.querySelector('[role=menuitem]')`), 'the note menu');
+  await clickText('[role=menuitem]', 'Save as template');
+  await until(async () => (await call('list_templates')).length === 1, 'the template');
+  await choose('New from template: Token leak');
+  await until(() => run(`document.querySelector('textarea[aria-label="Title"]').value === ''`), 'the new note');
+  const count = files().length;
+  await openRow('outside');
+  await Bun.sleep(300);
+  check('own templates work, and untouched ones leave no note', files().length === count);
+
+  await call('save_note', {
+    note: {
+      project: project.id,
+      title: 'Paths',
+      body: '"C:\\no such folder\\poc.js"\n\n```js\nalert(1)\n```',
+      kind: 'note',
+      status: 'none',
+    },
+  });
+  await shows(row, 'Paths');
+  await openRow('Paths');
+  await until(() => run(`!!document.querySelector('.markdown a[data-path]')`).catch(() => false), 'the path');
+  check(
+    'code boxes have a copy button',
+    await run(`!!document.querySelector('.markdown pre + [aria-label="Copy code"]')`),
+  );
+  await click('.markdown a');
+  await shows('body', 'This file does not exist any more');
+  const share = await call('show_file', { path: '\\\\server\\share\\x.js' }).catch(String);
+  check('paths are links, but never to a network share', String(share).includes('Only files on this computer'), share);
+  await openRow('outside');
+
+  await call('set_color', { project: project.id, color: 'teal' });
+  await until(
+    () => run(`!!document.querySelector('[aria-label="Projects"] [data-color="teal"]')`),
+    'the project color',
+  );
+  check('projects can have a color', true);
+
+  await clickText('[aria-label="Notes"] button', 'Plan');
+  await shows('main section h2', 'To do');
+  await run(`(() => {
+    const data = new DataTransfer();
+    const send = (el, type) => el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+    const note = [...document.querySelectorAll('${row} button')].find((el) => el.textContent.includes('outside'));
+    const column = document.querySelector('section[aria-label="Doing"]');
+    send(note, 'dragstart');
+    send(column, 'dragover');
+    send(column, 'drop');
+  })()`);
+  await until(async () => /plan: "?doing/.test(outside()), 'the plan');
+  await shows('section[aria-label="Doing"] li', 'outside');
+  check('notes can be dragged onto the board', true);
+
+  const other = await call('create_project', { name: 'Second' });
+  const moving = await call('save_note', {
+    note: { project: project.id, title: 'Moves away', body: '', kind: 'note', status: 'none' },
+  });
+  await call('move_note', { project: project.id, id: moving.id, to: other.id });
+  await call('rename_project', { project: other.id, name: 'Renamed' });
+  await shows('[aria-label="Projects"]', 'Renamed');
+  check('notes move between projects', (await call('list_notes', { project: other.id })).length === 1);
+  const gone = await call('trash_project', { project: other.id });
+  await until(
+    async () => !(await run(`document.querySelector('[aria-label="Projects"]').textContent.includes('Renamed')`)),
+    'the project',
+  );
+  await call('restore', { key: gone });
+  await shows('[aria-label="Projects"]', 'Renamed');
+  check('a project comes back from the trash', (await call('list_notes', { project: other.id })).length === 1);
+
+  // leaves an autostart that is already on alone
+  if (!(await call('starts_with_windows'))) {
+    await call('set_start_with_windows', { enabled: true });
+    const on = await call('starts_with_windows');
+    await call('set_start_with_windows', { enabled: false });
+    check('starting with windows can be switched', on && !(await call('starts_with_windows')));
+  }
+
+  const projectsWidth = () => run(`document.getElementById('projects').getBoundingClientRect().width`);
+  const notesWidth = () => run(`document.getElementById('notes').getBoundingClientRect().width`);
+  const listWidth = await notesWidth();
+  const noteSize = () => run(`getComputedStyle(document.documentElement).getPropertyValue('--note-size')`);
+  await choose('Larger text');
+  await until(async () => (await noteSize()) === '16px', 'the larger text');
+  await press('b', true);
+  await until(async () => (await projectsWidth()) < 2, 'hiding projects');
+  check('hiding projects gives the space to the open note', Math.abs((await notesWidth()) - listWidth) < 2);
+  await run(`location.reload()`).catch(() => {});
+  await shows(row, 'outside');
+  const size = await noteSize();
+  check('column and text sizes survive a restart', (await projectsWidth()) < 2 && size === '16px', size);
+  await choose('Reset sizes');
+  await until(async () => Math.abs((await projectsWidth()) - 220) < 2, 'the reset');
+  check('sizes can be reset', true);
+
+  const setup = await call('setup_info');
+  check('setup knows the program', setup.program.toLowerCase().endsWith('noted.exe'), setup);
+  console.log('    quick capture shortcut:', setup.shortcut ?? 'taken by another app');
+
+  // same event the shortcut sends, without pressing keys on the desktop
+  await call('plugin:event|emit', { event: 'capture-opened' });
+  await until(
+    () => capture!(`document.querySelector('[aria-label="Project"]').textContent === 'Test Target'`),
+    'the capture window',
+  );
+  await capture(`(() => {
+    const area = document.querySelector('textarea');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(area, 'Quick thought');
+    area.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await until(() => capture!(`!document.querySelector('[type=submit]').disabled`), 'the add button');
+  await capture(pastePicture('Quick note'));
+  await until(
+    () => capture!(`document.querySelector('textarea').value.includes('![Screenshot]')`),
+    'a quick screenshot',
+  );
+  await capture(`document.querySelector('[type=submit]').click()`);
+  await shows(row, 'Quick thought');
+  check('quick capture saves into the project', true);
+
+  // every setting, changed in the window like a person would and checked by what it does
+  const rule = (name: string) => run(`getComputedStyle(document.documentElement).getPropertyValue('${name}')`);
+  const stored = async (key: string) => JSON.parse(await run(`localStorage.getItem('settings')`))[key];
+  const openTab = async (tab: string) => {
+    await press(',');
+    await until(() => run(`!!document.querySelector('[role=dialog] nav')`), 'the settings');
+    await clickText('[role=dialog] nav button', tab);
+  };
+  const closeWindow = async () => {
+    await click('[role=dialog] [aria-label="Close"]');
+    await until(async () => !(await run(`!!document.querySelector('[role=dialog]')`)), 'closing the settings');
+  };
+  const pick = async (label: string, option: string) => {
+    await run(`[...document.querySelectorAll('[role=dialog] button')]
+      .find((el) => el.getAttribute('aria-label')?.includes('${label}') || el.parentElement.getAttribute('aria-label') === '${label}').click()`);
+    await until(() => run(`!!document.querySelector('[role=option]')`), `the ${label} list`);
+    await clickText('[role=option]', option);
+    await until(async () => !(await run(`!!document.querySelector('[role=option]')`)), 'closing the list');
+  };
+  const paste = () =>
+    run(`(() => {
+      const data = new DataTransfer();
+      data.setData('text/plain', 'GET /teams HTTP/1.1\\nHost: example.test');
+      const event = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data });
+      return !document.querySelector('textarea[aria-label="Note text"]').dispatchEvent(event);
+    })()`);
+  const writing = () =>
+    run(`({
+      bar: !!document.querySelector('main [aria-label^="Checklist"]'),
+      spelling: document.querySelector('textarea[aria-label="Note text"]').spellcheck,
+      words: /\\d+ words?/.test(document.querySelector('main').textContent),
+    })`);
+
+  await openTab('Appearance');
+  await pick('Theme', 'Dark');
+  // looks at the real color, because windows itself can be light or dark
+  const background = () => run(`getComputedStyle(document.body).backgroundColor`);
+  await Bun.sleep(300);
+  const dark = await background();
+  await pick('Theme', 'Light');
+  await Bun.sleep(300);
+  const light = await background();
+  check('light and dark change the colors', light === 'rgb(255, 255, 255)' && dark !== light, { light, dark });
+  await click('[role=dialog] [aria-label="Violet"]');
+  await until(async () => (await rule('--color-accent-500')).includes('#7c3aed'), 'the color');
+  await until(
+    () => capture!(`document.documentElement.style.getPropertyValue('--accent') === '#7c3aed'`),
+    'the color in the quick note window',
+  );
+  check('the color changes in both windows', true);
+  await pick('Note font', 'Serif');
+  await pick('Page width', 'Wide');
+  await click('[role=dialog] [aria-label="Larger text"]');
+  await until(async () => (await rule('--note-size')) === '16px', 'the larger text');
+  check(
+    'font, width and size can be changed',
+    (await rule('--note-font')).includes('Charter') && (await rule('--page-width')) === '64rem',
+  );
+  await run(`location.reload()`).catch(() => {});
+  await shows(row, 'outside');
+  check(
+    'the look survives a restart',
+    (await rule('--accent')) === '#7c3aed' && (await rule('--page-width')) === '64rem',
+  );
+  await openTab('Appearance');
+  await clickText('[role=dialog] button', 'Reset appearance');
+  await until(async () => (await rule('--accent')) === '' && (await rule('--note-size')) === '15px', 'the reset');
+  check('the look can be reset', (await stored('theme')) === 'system' && (await rule('--page-width')) === '48rem');
+  await closeWindow();
+
+  await click('[aria-label="New note"]');
+  await until(() => run(`document.querySelector('textarea[aria-label="Note text"]')?.value === ''`), 'the editor');
+  await type('Note text', 'Settings check with some words');
+  await until(async () => (await writing()).words, 'the word count');
+  const first = { ...(await writing()), pasted: await paste() };
+  const switchAll = async () => {
+    await openTab('Writing');
+    for (const name of ['Formatting bar', 'Smart paste', 'Check spelling', 'Word count']) {
+      await click(`input[aria-label="${name}"]`);
+      await Bun.sleep(50);
+    }
+    await closeWindow();
+  };
+  await switchAll();
+  const switched = { ...(await writing()), pasted: await paste() };
+  await switchAll();
+  const both = JSON.stringify([first, switched]);
+  check(
+    'formatting bar, smart paste, spelling and word count switch',
+    first.bar &&
+      !first.spelling &&
+      first.words &&
+      first.pasted &&
+      !switched.bar &&
+      switched.spelling &&
+      !switched.words &&
+      !switched.pasted,
+    both,
+  );
+
+  await openTab('General');
+  const quick = '[role=dialog] [aria-label^="Quick note shortcut"]';
+  await click(quick);
+  await shows(quick, 'Press the new keys');
+  await run(`document.querySelector('${quick}').dispatchEvent(new KeyboardEvent('keydown', {
+    key: 'F9', code: 'F9', ctrlKey: true, altKey: true, shiftKey: true, bubbles: true, cancelable: true }))`);
+  await until(async () => (await call('setup_info')).shortcut === 'Ctrl+Alt+Shift+F9', 'the new shortcut');
+  check('the quick note shortcut can be changed', (await stored('shortcut')) === 'Ctrl+Alt+Shift+F9');
+  const autostart = await call('starts_with_windows');
+  if (!autostart) {
+    await click('input[aria-label="Start with Windows"]');
+    await until(() => call('starts_with_windows'), 'starting with windows');
+    await click('input[aria-label="Start with Windows"]');
+    await until(async () => !(await call('starts_with_windows')), 'not starting with windows');
+    check('the start with windows switch works', true);
+  }
+  await closeWindow();
+
+  const write = async (text: string) => {
+    await click('[aria-label="New note"]');
+    await until(() => run(`document.querySelector('textarea[aria-label="Note text"]')?.value === ''`), 'the editor');
+    await type('Note text', text);
+  };
+  const switchBackground = async () => {
+    await press(',');
+    await until(() => run(`!!document.querySelector('input[aria-label="Keep running when closed"]')`), 'the settings');
+    await click('input[aria-label="Keep running when closed"]');
+    await Bun.sleep(300);
+    await click('[role=dialog] [aria-label="Close"]');
+    await until(async () => !(await run(`!!document.querySelector('[role=dialog]')`)), 'closing the settings');
+  };
+  await switchBackground();
+  await write('Kept in the background');
+  await click('[aria-label="Close"]');
+  await until(async () => !(await call('plugin:window|is_visible', { label: 'main' })), 'the window to hide');
+  check('the app can stay in the background', app.exitCode === null && (await has('Kept in the background')()));
+  await switchBackground();
+  await write('Last words');
+  void run(`document.querySelector('[aria-label="Close"]').click()`);
+  await Promise.race([app.exited, Bun.sleep(5000)]);
+  check(
+    'closing the app saves the open note',
+    app.exitCode !== null && (await has('Last words')()),
+    `exit code ${app.exitCode}`,
+  );
+  const kept = JSON.parse(readFileSync(sizes, 'utf8'));
+  check('both window sizes are saved on close', kept.main?.width === 1700 && kept.capture?.width > 0, kept);
+
+  // it was hidden when it closed, and must not start hidden
+  second = Bun.spawn([exe], { env, stdout: 'inherit', stderr: 'inherit' });
+  const page = await until(async () => {
+    const list = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+    return list.find((item: any) => item.type === 'page' && !item.url.includes('capture'));
+  }, 'the second start');
+  const again = await connect(page);
+  const invoke = (name: string, args: object) =>
+    again(`window.__TAURI_INTERNALS__.invoke('${name}', ${JSON.stringify(args)})`);
+  await until(() => again(`!!document.querySelector('${row}')`), 'the notes');
+  check('the window is back after a restart', await invoke('plugin:window|is_visible', { label: 'main' }));
+  void invoke('plugin:event|emit', { event: 'quit' });
+  await Promise.race([second.exited, Bun.sleep(5000)]);
+  check('quit from the tray menu closes the app', second.exitCode !== null);
+} catch (error) {
+  check('run', false, error);
+} finally {
+  mcp.kill();
+  app.kill();
+  second?.kill();
+  await app.exited;
+  await Bun.sleep(1000);
+  if (realSizes) writeFileSync(sizes, realSizes);
+  else rmSync(sizes, { force: true });
+  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}
+process.exit(failed ? 1 : 0);
