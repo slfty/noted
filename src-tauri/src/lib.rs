@@ -1,5 +1,6 @@
 pub mod mask;
 pub mod mcp;
+pub mod puff;
 pub mod vault;
 
 use mask::Masker;
@@ -201,6 +202,23 @@ fn preview_handoff(vault: State<Vault>, project: String, ids: Vec<String>) -> Re
 fn send_handoff(app: AppHandle, vault: State<Vault>, text: String) -> Result<()> {
     vault.write_handoff(&text)?;
     app.clipboard().write_text(text).map_err(|e| e.to_string())
+}
+
+/// Whether Claude Code is on this computer, so Puff can answer with it.
+#[tauri::command(async)]
+fn puff_ready() -> bool {
+    puff::find().is_some()
+}
+
+#[tauri::command(async)]
+fn ask_puff(
+    vault: State<Vault>,
+    project: String,
+    question: String,
+    ids: Vec<String>,
+    earlier: Vec<puff::Earlier>,
+) -> Result<puff::Reply> {
+    puff::ask(&vault, &project, &question, &ids, &earlier)
 }
 
 #[tauri::command(async)]
@@ -507,6 +525,8 @@ pub fn run() {
             delete_template,
             set_color,
             mask_text,
+            puff_ready,
+            ask_puff,
             export_report,
             open_report,
             set_shortcut,

@@ -200,7 +200,7 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
     }
   }
 
-  const toggle = (key: 'research' | 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits' | 'updates' | 'mascot', label: string) => (
+  const toggle = (key: 'research' | 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits' | 'updates' | 'mascot' | 'puffAi', label: string) => (
     <Switch aria-label={label} isSelected={!!settings[key]} onChange={(on) => changeSettings({ [key]: on })} />
   );
 
@@ -251,6 +251,12 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, 
               </SettingsRow>
               <SettingsRow label="Show AI edits" description="Point out which notes an AI wrote or changed.">
                 {toggle('aiEdits', 'Show AI edits')}
+              </SettingsRow>
+              <SettingsRow
+                label="Puff answers with Claude Code"
+                description="Sends your question and notes to Anthropic through your own Claude Code. Never from private projects."
+              >
+                {toggle('puffAi', 'Puff answers with Claude Code')}
               </SettingsRow>
               <SettingsRow label="Look for updates" description="Asks GitHub now and then. You decide when to install.">
                 {toggle('updates', 'Look for updates')}

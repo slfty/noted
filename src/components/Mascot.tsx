@@ -7,7 +7,7 @@ import { toast } from '@/components/base/toast/toast';
 import { cx } from '@/utils/cx';
 import { api, errorText } from '../api';
 import { about, type Answer, answer, greeting, promptFor, topics } from '../lib/mascot';
-import { useSettings } from '../lib/settings';
+import { changeSettings, useSettings } from '../lib/settings';
 import type { Note, Project } from '../types';
 import { ListRow } from './ListRow';
 import { MascotFace } from './MascotFace';
@@ -24,15 +24,23 @@ const small = 'inset(calc(100% - 50px) 13px 14px calc(100% - 51px) round 18px)';
 const full = 'inset(0px 0px 0px 0px round 24px)';
 
 interface Turn extends Answer {
+  id: number;
   question: string;
+  /** Missing when only the notes on this computer were searched. */
+  ai?: { state: 'waiting' | 'done' | 'failed'; text: string };
 }
 
-/** Puff answers from the notes on this computer. It is not an AI, but it can hand a question to one. */
+/** Puff searches the notes on this computer. With Claude Code turned on, that answers too. */
 export function Mascot({ project, notes, onOpen }: Props) {
   const [open, setOpen] = useState(false);
   const [question, setQuestion] = useState('');
   const [turns, setTurns] = useState<Turn[]>([]);
-  const { aiEdits } = useSettings();
+  const [ready, setReady] = useState(false);
+  const { aiEdits, puffAi } = useSettings();
+  const shared = project.access !== 'private';
+  const thinks = puffAi && ready && shared;
+  const waiting = turns.some((turn) => turn.ai?.state === 'waiting');
+  const ids = useRef(0);
   const face = useRef<HTMLButtonElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const still = useReducedMotion();
@@ -45,6 +53,10 @@ export function Mascot({ project, notes, onOpen }: Props) {
     end.current?.scrollIntoView({ block: 'nearest' });
   }, [turns]);
 
+  useEffect(() => {
+    if (open) api.puffReady().then(setReady, () => setReady(false));
+  }, [open]);
+
   function close() {
     setOpen(false);
     face.current?.focus();
@@ -53,9 +65,24 @@ export function Mascot({ project, notes, onOpen }: Props) {
   function ask(event: FormEvent) {
     event.preventDefault();
     const asked = question.trim();
-    if (!asked) return;
-    setTurns((old) => [...old, { question: asked, ...answer(asked, kept) }]);
+    if (!asked || waiting) return;
+    const turn: Turn = { id: ++ids.current, question: asked, ...answer(asked, kept) };
+    if (thinks) turn.ai = { state: 'waiting', text: '' };
+    setTurns((old) => [...old, turn]);
     setQuestion('');
+    if (thinks) void think(turn);
+  }
+
+  async function think({ id, question, notes }: Turn) {
+    const settle = (ai: Turn['ai']) => setTurns((old) => old.map((turn) => (turn.id === id ? { ...turn, ai } : turn)));
+    const earlier = turns.flatMap(({ question, ai }) => (ai?.state === 'done' ? [{ question, reply: ai.text }] : []));
+    try {
+      const close = notes.map((note) => note.id);
+      const { text } = await api.askPuff(project.id, question, close, earlier);
+      settle({ state: 'done', text });
+    } catch (error) {
+      settle({ state: 'failed', text: errorText(error) });
+    }
   }
 
   async function copyFor(asked: string) {
@@ -89,18 +116,26 @@ export function Mascot({ project, notes, onOpen }: Props) {
               <header className="flex items-center gap-2 py-2.5 pr-2.5 pl-15">
                 <div className="min-w-0 flex-1">
                   <h2 className="text-body-semibold">Puff</h2>
-                  <p className="truncate text-body-2-regular text-text-secondary">Searches {project.name} on this computer</p>
+                  <p className="truncate text-body-2-regular text-text-secondary">{thinks ? 'Answers with Claude Code' : `Searches ${project.name} on this computer`}</p>
                 </div>
                 <Button variant="ghost" size="small" iconOnly leadingIcon={RiCloseLine} aria-label="Close" onClick={close} />
               </header>
               <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-3 overflow-y-auto px-4 pb-3" aria-live="polite">
                 <p className="text-body-regular">{hello.text}</p>
                 {turns.map((turn, index) => (
-                  <div key={index} className="grid grid-cols-1 gap-2">
+                  <div key={turn.id} className="grid grid-cols-1 gap-2">
                     <p className="max-w-[85%] justify-self-end rounded-2xl bg-accent-500 px-3 py-1.5 text-body-regular text-on-accent wrap-anywhere">
                       {turn.question}
                     </p>
-                    <p className="text-body-regular">{turn.text}</p>
+                    {turn.ai?.state === 'waiting' && <p className="animate-pulse text-body-regular">Puff is thinking…</p>}
+                    {/* plain text, so an answer cannot bring links or pictures along */}
+                    {turn.ai?.state === 'done' && (
+                      <p className="text-body-regular whitespace-pre-wrap wrap-anywhere select-text">{turn.ai.text}</p>
+                    )}
+                    {turn.ai?.state === 'failed' && (
+                      <p className="text-body-2-regular text-dead-end wrap-anywhere">{turn.ai.text}</p>
+                    )}
+                    <p className={turn.ai ? 'text-body-2-regular text-text-secondary' : 'text-body-regular'}>{turn.text}</p>
                     {turn.notes.map((note) => (
                       <ListRow
                         key={note.id}
@@ -111,33 +146,46 @@ export function Mascot({ project, notes, onOpen }: Props) {
                         <span className="min-w-0 flex-1 truncate">{note.title}</span>
                       </ListRow>
                     ))}
-                    {project.access === 'private' ? (
+                    {!shared ? (
                       index === turns.length - 1 && (
                         <p className="text-body-2-regular text-text-secondary">
                           This project is private, so your AI can't read it. You can change that under AI access.
                         </p>
                       )
                     ) : (
-                      <Button
-                        variant="secondary"
-                        size="small"
-                        className="justify-self-start"
-                        onClick={() => void copyFor(turn.question)}
-                      >
-                        Copy for my AI
-                      </Button>
+                      !turn.ai && (
+                        <Button
+                          variant="secondary"
+                          size="small"
+                          className="justify-self-start"
+                          onClick={() => void copyFor(turn.question)}
+                        >
+                          Copy for my AI
+                        </Button>
+                      )
                     )}
                   </div>
                 ))}
                 <div ref={end} />
               </div>
+              {ready && shared && !puffAi && (
+                <div className="mx-4 mb-3 grid gap-2 rounded-xl bg-background-secondary-default p-3">
+                  <p className="text-body-2-regular text-text-secondary">
+                    You have Claude Code. Puff can answer with it. Your question and the notes of this project then go to
+                    Anthropic, with known secrets hidden. Private projects are never sent.
+                  </p>
+                  <Button size="small" className="justify-self-start" onClick={() => changeSettings({ puffAi: true })}>
+                    Turn on
+                  </Button>
+                </div>
+              )}
               <div className="flex flex-wrap gap-1.5 px-4 pb-2.5">
                 {topics.map((topic) => (
                   <Button
                     key={topic}
                     variant="secondary"
                     size="xs"
-                    onClick={() => setTurns((old) => [...old, { question: topic, ...about(topic, kept) }])}
+                    onClick={() => setTurns((old) => [...old, { id: ++ids.current, question: topic, ...about(topic, kept) }])}
                   >
                     {topic}
                   </Button>
@@ -151,7 +199,7 @@ export function Mascot({ project, notes, onOpen }: Props) {
                   value={question}
                   onChange={(event) => setQuestion(event.target.value)}
                 />
-                <Button type="submit" iconOnly leadingIcon={RiSendPlaneLine} aria-label="Ask" disabled={!question.trim()} />
+                <Button type="submit" iconOnly leadingIcon={RiSendPlaneLine} aria-label="Ask" disabled={!question.trim() || waiting} />
               </form>
               <motion.div
                 className="pointer-events-none absolute inset-0 bg-[#474dff]"
@@ -179,7 +227,7 @@ export function Mascot({ project, notes, onOpen }: Props) {
         )}
         onClick={() => (open ? close() : setOpen(true))}
       >
-        <MascotFace mood={hello.mood} className={cx('size-full', !open && 'drop-shadow-md')} />
+        <MascotFace mood={waiting ? 'curious' : hello.mood} className={cx('size-full', !open && 'drop-shadow-md')} />
       </motion.button>
     </div>
   );

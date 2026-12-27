@@ -78,6 +78,12 @@ export interface Handoff {
   masked: number;
 }
 
+/** An answer from the AI behind Puff. */
+export interface PuffReply {
+  text: string;
+  masked: number;
+}
+
 export interface Setup {
   /** The program that AI apps start. */
   program: string;

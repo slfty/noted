@@ -22,7 +22,7 @@ It's made for developers and security researchers. Your notes are plain Markdown
 
 **Plan and sketch.** Move notes between to do, doing and done, give them a due day, or draw a quick diagram.
 
-**Ask Puff.** The blue character in the corner finds what you already tried and warns you about dead ends. It only searches your notes on your computer, and can write a question for your connected AI. You can turn it off in Settings.
+**Ask Puff.** The blue character in the corner finds what you already tried and warns you about dead ends. It only searches your notes on your computer. If you have Claude Code, you can let Puff answer with it, using your own account. You can turn both off in Settings.
 
 **Connect your notes.** Type `[[` to link to another note. Each note also shows which ones link to it.
 
@@ -57,6 +57,7 @@ You decide for each project what an AI may do:
 ## Good to know about privacy
 
 - What an AI reads goes to the company behind it.
+- Puff only uses Claude Code after you turn that on. Your question and notes from the open project then go to Anthropic. Private projects are never sent. Claude Code gets no tools, so it can't open files or run commands for Puff.
 - Common keys, tokens, cookies and passwords are hidden before an AI sees them. This can miss unusual ones, and it doesn't hide names or email addresses.
 - Nothing is hidden inside pictures. AIs don't get to see them, but check them before you share a report.
 - Notes can contain text from websites that tries to trick an AI. Noted tells AIs not to follow it, but that's no guarantee.
