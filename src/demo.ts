@@ -369,7 +369,7 @@ export const demo: Api = {
     return {
       program: 'C:\\Program Files\\Noted\\noted.exe',
       folder: 'Documents\\Noted',
-      version: '0.2.0',
+      version: '0.3.0',
       shortcut: 'Ctrl+Shift+Space',
     };
   },
