@@ -358,6 +358,13 @@ export const demo: Api = {
   async copy(text) {
     await navigator.clipboard.writeText(text);
   },
+  async puffReady() {
+    return true;
+  },
+  async askPuff() {
+    await new Promise((done) => setTimeout(done, 1600));
+    return { text: 'This is only a preview, so no AI is connected. In the app, your own AI answers here.', masked: 0 };
+  },
   async setup() {
     return {
       program: 'C:\\Program Files\\Noted\\noted.exe',
