@@ -1,8 +1,14 @@
-import { RiMoreLine, RiPushpinFill, RiPushpinLine, RiSendPlaneLine } from '@remixicon/react';
+import {
+  RiCheckLine,
+  RiMoreLine,
+  RiPencilLine,
+  RiPushpinFill,
+  RiPushpinLine,
+  RiSendPlaneLine,
+} from '@remixicon/react';
 import {
   type DragEvent,
   type FocusEvent,
-  type MouseEvent,
   type Ref,
   useEffect,
   useImperativeHandle,
@@ -39,6 +45,8 @@ export interface EditorHandle {
   change: (part: Partial<Draft>) => void;
   /** Saves everything typed so far. */
   finish: () => Promise<Note | null>;
+  /** Starts writing, or stops when already doing so. */
+  edit: () => void;
   sketch: () => void;
   picture: () => void;
 }
@@ -81,7 +89,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
   const [conflict, setConflict] = useState(false);
   /** The open sketch. Its id is null while it is new. */
   const [sketch, setSketch] = useState<{ id: string | null } | null>(null);
-  const { formatBar, wordCount } = useSettings();
+  const { formatBar, wordCount, aiEdits } = useSettings();
 
   const picker = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -168,7 +176,6 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
   function leaveText(event: FocusEvent<HTMLDivElement>) {
     // switching to another app should not end the edit
     if (!document.hasFocus() || event.currentTarget.contains(event.relatedTarget)) return;
-    if (current.current.body.trim()) setWriting(false);
     void finish();
   }
 
@@ -177,22 +184,16 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
     void finish();
   }
 
-  function startWriting(event: MouseEvent) {
-    if ((event.target as Element).closest('a, button, input') || getSelection()?.toString()) return;
-    setWriting(true);
+  function startWriting() {
+    flushSync(() => setWriting(true));
+    // stay at the place that was being read
+    area.current?.focus({ preventScroll: true });
   }
 
-  /** Opens the text for writing and gives back the field. */
-  function writeHere() {
-    if (!area.current) flushSync(() => setWriting(true));
-    return area.current!;
-  }
+  const edit = () => (writing ? stopWriting() : startWriting());
 
   function applyFormat(kind: Format) {
-    const open = !!area.current;
-    const field = writeHere();
-    if (!open) field.setSelectionRange(field.value.length, field.value.length);
-    formatText(field, kind);
+    if (area.current) formatText(area.current, kind);
   }
 
   function rememberCursor() {
@@ -256,13 +257,24 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
     if (saved.current && !dirty.current) onSend(saved.current.id);
   }
 
-  useImperativeHandle(ref, () => ({ change, finish, sketch: startSketch, picture: pickPicture }));
+  useImperativeHandle(ref, () => ({ change, finish, edit, sketch: startSketch, picture: pickPicture }));
 
   const empty = !draft.title.trim() && !draft.body.trim();
 
   return (
     <>
       <Toolbar label={note ? longDate(note.created) : 'New note'}>
+        <Tip label={writing ? 'Finish writing' : 'Edit this note'} keys="Ctrl Enter">
+          <Button
+            variant={writing ? 'primary' : 'secondary'}
+            size="small"
+            leadingIcon={writing ? RiCheckLine : RiPencilLine}
+            className="shrink-0"
+            onClick={edit}
+          >
+            {writing ? 'Done' : 'Edit'}
+          </Button>
+        </Tip>
         <Tip label={draft.pinned ? 'Remove from the top' : 'Pin to the top'}>
           <Button
             variant="secondary"
@@ -306,19 +318,20 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
           aria-label="Title"
           placeholder="Title"
           autoFocus={!!template && !note}
+          readOnly={!writing}
           value={draft.title}
           onChange={(event) => change({ title: event.target.value.replace(/\s*\n\s*/g, ' ') })}
           onBlur={flush}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
-            setWriting(true);
+            area.current?.focus();
           }}
         />
         <div className="@container mt-3 mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
           <StatusPicker value={draft.status} onChange={(status) => change({ status })} />
           <PlanPicker value={draft} onChange={change} />
-          {note && note.author !== 'me' && <Chip variant="caption">From {note.author}</Chip>}
+          {aiEdits && note && note.author !== 'me' && <Chip variant="caption">From {note.author}</Chip>}
         </div>
         {conflict && (
           <Notice text="This note was also changed somewhere else.">
@@ -330,14 +343,14 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             </Button>
           </Notice>
         )}
-        {note?.changed_by && !conflict && (
+        {aiEdits && note?.changed_by && !conflict && (
           <Notice text={`${note.changed_by} changed this note.`}>
             <Button size="small" onClick={review}>
               See changes
             </Button>
           </Notice>
         )}
-        {formatBar && <FormatBar onFormat={applyFormat} onPicture={pickPicture} onSketch={startSketch} />}
+        {writing && formatBar && <FormatBar onFormat={applyFormat} onPicture={pickPicture} onSketch={startSketch} />}
         <input
           ref={picker}
           type="file"
@@ -350,12 +363,12 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             if (files.length) void addPictures(files);
           }}
         />
-        {writing || !draft.body.trim() ? (
+        {writing ? (
           <div onBlur={leaveText} onDrop={drop}>
             <PasteArea
               inputRef={area}
               className="min-h-[40vh]"
-              autoFocus={writing && !template}
+              autoFocus={!note && !template}
               label="Note text"
               placeholder="Start writing, or paste a request, code or log"
               value={draft.body}
@@ -370,19 +383,12 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             />
           </div>
         ) : (
-          <div
-            className="min-h-[40vh] cursor-text rounded-md outline-none focus-visible:ring-2 focus-visible:ring-border-button-active focus-visible:ring-offset-8 focus-visible:ring-offset-background-full"
-            tabIndex={0}
-            aria-label="Note text, press Enter to edit"
-            onClick={startWriting}
-            onDrop={drop}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.target !== event.currentTarget) return;
-              event.preventDefault();
-              setWriting(true);
-            }}
-          >
-            <NoteBody note={draft} onChange={(body) => change({ body })} onSketch={(id) => setSketch({ id })} />
+          <div className="min-h-[40vh]" onDrop={drop}>
+            {draft.body.trim() ? (
+              <NoteBody note={draft} onChange={(body) => change({ body })} onSketch={(id) => setSketch({ id })} />
+            ) : (
+              <p className="text-body-regular text-text-tertiary">Nothing written yet</p>
+            )}
           </div>
         )}
         {wordCount && !empty && <WordCount text={draft.body} />}

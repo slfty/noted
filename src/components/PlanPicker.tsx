@@ -14,7 +14,7 @@ export function PlanPicker({ value, onChange }: { value: Planned; onChange: (cha
   return (
     <div className="flex items-center gap-2">
       <Select
-        size="sm"
+        className="*:h-9"
         aria-label="Plan"
         selectedKey={value.plan}
         onSelectionChange={(plan) => onChange(plan === 'none' ? { plan, due: '' } : { plan: plan as Plan })}
@@ -34,7 +34,7 @@ export function PlanPicker({ value, onChange }: { value: Planned; onChange: (cha
       {value.plan !== 'none' && (
         <DatePicker
           aria-label="Due day"
-          className="py-1 pr-1 pl-1.5 *:text-body-2-medium [&_svg]:size-4"
+          className="h-9 [&_svg]:size-4"
           value={value.due ? parseDate(value.due) : null}
           onChange={(day) => onChange({ due: day?.toString() ?? '' })}
         />

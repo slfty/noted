@@ -53,7 +53,7 @@ const views: { view: View; label: string; icon: typeof RiAddLine }[] = [
 ];
 
 /** Groups in the order they show. Suggestions and pinned notes come first. */
-function groupNotes(notes: Note[], sort: Settings['sort']) {
+function groupNotes(notes: Note[], { sort, aiEdits }: Settings) {
   const sorted = notes.toSorted((a, b) =>
     sort === 'title' ? a.title.localeCompare(b.title) : b[sort].localeCompare(a[sort]),
   );
@@ -63,7 +63,8 @@ function groupNotes(notes: Note[], sort: Settings['sort']) {
   ]);
   for (const note of sorted) {
     const place = sort === 'title' ? 'Notes' : period(note[sort]);
-    const name = note.pending || note.changed_by ? 'To review' : note.pinned ? 'Pinned' : place;
+    const review = note.pending || (aiEdits && note.changed_by);
+    const name = review ? 'To review' : note.pinned ? 'Pinned' : place;
     groups.set(name, [...(groups.get(name) ?? []), note]);
   }
   return [...groups].filter(([, entries]) => entries.length > 0);
@@ -94,9 +95,10 @@ export function NoteList({
   templates,
   onToggleProjects,
 }: Props) {
-  const { sort } = useSettings();
+  const settings = useSettings();
+  const { sort } = settings;
   const [filter, setFilter] = useState<Status>('none');
-  const groups = groupNotes(filter === 'none' ? notes : notes.filter((note) => note.status === filter), sort);
+  const groups = groupNotes(filter === 'none' ? notes : notes.filter((note) => note.status === filter), settings);
 
   const filterMenu: MenuEntry[] = [
     ...(Object.keys(statusLabels) as Status[]).map((status) => ({

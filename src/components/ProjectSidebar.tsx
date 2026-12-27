@@ -17,6 +17,7 @@ import { InputBase } from '@/components/base/input/input';
 import { Kbd } from '@/components/base/kbd/kbd';
 import { cx } from '@/utils/cx';
 import logo from '../../src-tauri/icons/128x128.png';
+import { useSettings } from '../lib/settings';
 import { type Access, accessLabels, type Project, type ProjectColor, projectColors } from '../types';
 import { ButtonMenu, type MenuEntry, RightClickMenu } from './Menu';
 import { NavRow } from './NavRow';
@@ -57,6 +58,8 @@ export function ProjectSidebar({
   onOpenTrash,
 }: Props) {
   const [renaming, setRenaming] = useState<string | null>(null);
+  const { aiEdits } = useSettings();
+  const toReview = (project: Project) => project.pending + (aiEdits ? project.changed : 0);
 
   const menu = (project: Project): MenuEntry[] => [
     { label: 'Rename', icon: RiPencilLine, run: () => setRenaming(project.id) },
@@ -124,13 +127,13 @@ export function ProjectSidebar({
                       <span className="truncate">{project.name}</span>
                     </NavRow>
                   </RightClickMenu>
-                  {project.pending > 0 && (
+                  {toReview(project) > 0 && (
                     <Chip
                       variant="caption"
                       className="pointer-events-none absolute top-1.5 right-1.5 min-w-6 group-focus-within/project:opacity-0 group-hover/project:opacity-0"
-                      title={`${project.pending} to review`}
+                      title={`${toReview(project)} to review`}
                     >
-                      {project.pending}
+                      {toReview(project)}
                     </Chip>
                   )}
                   <ButtonMenu entries={menu(project)}>

@@ -156,6 +156,7 @@ export function App() {
       else if (key === '0') changeSettings({ textSize: defaults.textSize });
       else if (busy) return;
       else if (key === 'n' && project) open(null);
+      else if (key === 'enter' && editor.current) editor.current.edit();
       else if (key === 'd') openNote && !openNote.pending && actions.duplicate(openNote);
       else if (key === 'b' && event.shiftKey) columns.toggleProjects();
       else if (key === ',') setSettingsTab('general');

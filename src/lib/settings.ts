@@ -22,6 +22,8 @@ export interface Settings {
   smartPaste: boolean;
   spelling: boolean;
   wordCount: boolean;
+  /** Point out which notes an AI wrote or changed. */
+  aiEdits: boolean;
   /** Keep running without a window, so the quick note shortcut still works. */
   background: boolean;
   shortcut: string;
@@ -38,6 +40,7 @@ export const defaults: Settings = {
   smartPaste: true,
   spelling: false,
   wordCount: true,
+  aiEdits: true,
   background: false,
   shortcut: 'Ctrl+Shift+Space',
 };

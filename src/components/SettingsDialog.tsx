@@ -53,6 +53,7 @@ const shortcuts: { title: string; keys: [string, string][] }[] = [
     keys: [
       ['Command palette', 'Ctrl K'],
       ['New note', 'Ctrl N'],
+      ['Edit the open note', 'Ctrl Enter'],
       ['Duplicate the open note', 'Ctrl D'],
       ['Show or hide projects', 'Ctrl Shift B'],
       ['Settings', 'Ctrl ,'],
@@ -188,7 +189,7 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }:
     }
   }
 
-  const toggle = (key: 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount', label: string) => (
+  const toggle = (key: 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits', label: string) => (
     <Switch aria-label={label} isSelected={settings[key]} onChange={(on) => changeSettings({ [key]: on })} />
   );
 
@@ -230,6 +231,9 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }:
                 description="Works in every app. Click, then press the new keys."
               >
                 <ShortcutButton value={settings.shortcut} onChange={changeShortcut} />
+              </SettingsRow>
+              <SettingsRow label="Show AI edits" description="Point out which notes an AI wrote or changed.">
+                {toggle('aiEdits', 'Show AI edits')}
               </SettingsRow>
               <SettingsRow label="Notes folder" description="Your notes are Markdown files on this computer.">
                 <Button variant="secondary" size="small" onClick={() => api.openFolder().catch(report)}>

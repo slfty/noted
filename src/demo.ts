@@ -85,7 +85,16 @@ let notes: Note[] = [
 ];
 
 let projects: Project[] = [
-  { id: 'acme-teams', name: 'Acme Teams', access: 'edit', color: 'violet', notes: 0, pending: 0, updated: minutes(12) },
+  {
+    id: 'acme-teams',
+    name: 'Acme Teams',
+    access: 'edit',
+    color: 'violet',
+    notes: 0,
+    pending: 0,
+    changed: 0,
+    updated: minutes(12),
+  },
   {
     id: 'login-service',
     name: 'Login service',
@@ -93,6 +102,7 @@ let projects: Project[] = [
     color: 'teal',
     notes: 0,
     pending: 0,
+    changed: 0,
     updated: minutes(4000),
   },
 ];
@@ -160,7 +170,12 @@ export const demo: Api = {
   async projects() {
     return projects.map((project) => {
       const own = notes.filter((item) => item.project === project.id);
-      return { ...project, notes: own.length, pending: own.filter((item) => item.pending).length };
+      return {
+        ...project,
+        notes: own.length,
+        pending: own.filter((item) => item.pending).length,
+        changed: own.filter((item) => item.changed_by).length,
+      };
     });
   },
   async createProject(name) {
@@ -171,6 +186,7 @@ export const demo: Api = {
       color: '',
       notes: 0,
       pending: 0,
+      changed: 0,
       updated: minutes(0),
     } as const;
     projects.unshift({ ...project });

@@ -71,6 +71,7 @@ pub struct Project {
     pub color: String,
     pub notes: usize,
     pub pending: usize,
+    pub changed: usize,
     pub updated: String,
 }
 
@@ -454,10 +455,8 @@ impl Vault {
                 name: meta.name,
                 color: allowed(&meta.color, &COLORS),
                 notes: notes.len(),
-                pending: notes
-                    .iter()
-                    .filter(|n| n.pending || !n.changed_by.is_empty())
-                    .count(),
+                pending: notes.iter().filter(|n| n.pending).count(),
+                changed: notes.iter().filter(|n| !n.changed_by.is_empty()).count(),
                 updated: notes
                     .iter()
                     .map(|n| n.updated.clone())
@@ -496,6 +495,7 @@ impl Vault {
                         color: String::new(),
                         notes: 0,
                         pending: 0,
+                        changed: 0,
                         updated: meta.created,
                     });
                 }
@@ -1296,7 +1296,7 @@ mod tests {
         change(&note, "first");
         let changed = change(&note, "second");
         assert_eq!(changed.changed_by, "Codex");
-        assert_eq!(vault.projects().unwrap()[0].pending, 1);
+        assert_eq!(vault.projects().unwrap()[0].changed, 1);
 
         // the person keeps writing, and the mark stays
         let body = "second and mine".to_string();

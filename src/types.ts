@@ -36,7 +36,10 @@ export interface Project {
   access: Access;
   color: ProjectColor;
   notes: number;
+  /** Suggestions by an AI. */
   pending: number;
+  /** Notes an AI changed. */
+  changed: number;
   updated: string;
 }
 

@@ -222,6 +222,19 @@ try {
   );
   await openRow('Invite check');
   await shows('main', 'Claude changed this note');
+  const showEdits = async () => {
+    await press(',');
+    await until(() => run(`!!document.querySelector('input[aria-label="Show AI edits"]')`), 'the settings');
+    await click('input[aria-label="Show AI edits"]');
+    await click('[role=dialog] [aria-label="Close"]');
+    await until(async () => !(await run(`!!document.querySelector('[role=dialog]')`)), 'closing the settings');
+  };
+  await showEdits();
+  const traces = await run(`/Claude changed|From Claude|To review/.test(document.body.textContent)
+    || !!document.querySelector('[title$="to review"]')`);
+  await showEdits();
+  await shows('main', 'Claude changed this note');
+  check('ai edits can be hidden and shown again', !traces);
   await clickText('main button', 'See changes');
   await shows('[role=dialog] pre', '+ checked again');
   await clickText('[role=dialog] button', 'Undo changes');
@@ -285,6 +298,15 @@ try {
   await shows('[aria-label="Notes"]', 'Pinned');
   check('notes can be pinned', true);
 
+  await run(`document.querySelector('.markdown, main p').click()`);
+  await click('main textarea[aria-label="Title"]');
+  await Bun.sleep(200);
+  const reading = await run(`document.querySelector('textarea[aria-label="Title"]').readOnly
+    && !document.querySelector('textarea[aria-label="Note text"], main [aria-label^="Checklist"]')`);
+  await clickText('main button', 'Edit');
+  await until(() => run(`document.activeElement?.getAttribute('aria-label') === 'Note text'`), 'the text field');
+  check('a note only opens for writing with the edit button', reading);
+
   await click('main [aria-label^="Checklist"]');
   await until(async () => outside().includes('- [ ]'), 'the checklist');
   await type('Note text', 'Intro\n\n- [ ] first task');
@@ -297,6 +319,8 @@ try {
   await until(async () => outside().includes('- [x] first task'), 'the tick');
   check('the formatting bar and checklists work', true);
 
+  await clickText('main button', 'Edit');
+  await until(() => run(`!!document.querySelector('[aria-label="Add a sketch"]')`), 'the formatting bar');
   await click('[aria-label="Add a sketch"]');
   await until(() => run(`!!document.querySelector('[role=dialog] svg[viewBox="0 0 960 540"]')`), 'the drawing area');
   // react needs a moment between the events, like with a real mouse
