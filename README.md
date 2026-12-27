@@ -28,16 +28,9 @@ It's made for developers and security researchers. Your notes are plain Markdown
 
 ## Get started
 
-There is no download yet, so you build it yourself. You need [Bun](https://bun.sh), [Rust](https://rustup.rs) and the [Tauri requirements](https://tauri.app/start/prerequisites/).
+[Download Noted for Windows](https://github.com/slfty/noted/releases/latest) and run the installer. It isn't signed yet, so Windows may show a warning.
 
-```sh
-git clone https://github.com/slfty/noted.git
-cd noted
-bun install
-bun run tauri build
-```
-
-The installer is then in `src-tauri/target/release/bundle/nsis`. It isn't signed, so Windows may show a warning. Noted has only been tested on Windows.
+Noted has only been tested on Windows 11. If you'd rather build it yourself, see [Development](#development).
 
 ## Connect your AI
 
@@ -75,11 +68,18 @@ Everything is in `Documents/Noted`, with one folder per project. You can open th
 
 ## Development
 
+You need [Bun](https://bun.sh), [Rust](https://rustup.rs) and the [Tauri requirements](https://tauri.app/start/prerequisites/).
+
 ```sh
-bun run app     # start the app
-bun run dev     # only the interface, with sample notes
-bun run test    # interface tests
+git clone https://github.com/slfty/noted.git
+cd noted
+bun install
+
+bun run app            # start the app
+bun run dev            # only the interface, with sample notes
+bun run test           # interface tests
 cargo test --manifest-path src-tauri/Cargo.toml
+bun run tauri build    # build the installer
 bun e2e.ts src-tauri/target/release/noted.exe    # test the built app
 ```
 
