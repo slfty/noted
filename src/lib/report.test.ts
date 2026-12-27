@@ -36,6 +36,11 @@ test('headings of a finding are used as they are', () => {
   expect(report).toContain('## Suggested fix\n\nCheck it.');
 });
 
+test('type and severity come from the chips, and links become plain titles', () => {
+  const report = buildReport([note('Leak', 'See [[Login token]].', { weakness: 'XSS', severity: 'high' })]);
+  expect(report).toContain('- **Type:** XSS\n- **Severity:** High\n\n## Summary\n\nSee Login token.');
+});
+
 test('an untouched template leaves everything to fill in', () => {
   const finding = allTemplates([]).find((template) => template.name === 'Finding')!;
   expect(leftToFill(buildReport([note('Empty', finding.body)]))).toBe(6);
@@ -58,4 +63,5 @@ test('a saved template replaces the built-in one', () => {
   const saved = { name: 'finding', body: 'mine' };
   const names = allTemplates([saved]).map((template) => template.name);
   expect(names).toEqual(['New target', 'Reverse engineering a function', 'finding']);
+  expect(allTemplates([saved], false)).toEqual([saved]);
 });

@@ -15,7 +15,7 @@ Content-Type: application/json
 {"email": "second@acme.test", "role": "viewer"}
 \`\`\`
 
-The second account shows up in the team right away. It never had to accept anything.`;
+The second account shows up in the team right away. It never had to accept anything. Compare it with [[How invites are supposed to work]].`;
 
 function note(id: number, age: number, fields: Partial<Note>): Note {
   const time = minutes(age);
@@ -31,6 +31,13 @@ function note(id: number, age: number, fields: Partial<Note>): Note {
     pinned: false,
     plan: 'none',
     due: '',
+    weakness: '',
+    severity: '',
+    report: '',
+    report_link: '',
+    reported: '',
+    bounty: '',
+    remind: '',
     created: time,
     updated: time,
     body: '',
@@ -66,7 +73,32 @@ let notes: Note[] = [
     kind: 'request',
     status: 'worked',
     plan: 'done',
+    weakness: 'Broken access control',
+    severity: 'high',
+    report: 'reported',
+    report_link: 'https://example.com/reports/1042',
+    reported: day(-20),
+    remind: day(-6),
     body: request,
+  }),
+  note(6, 80, {
+    project: 'login-service',
+    title: 'Reset links can be used twice',
+    status: 'worked',
+    weakness: 'Login bypass',
+    severity: 'medium',
+    body: 'The link from the password mail still works after the password was changed.',
+  }),
+  note(7, 9000, {
+    project: 'login-service',
+    title: 'The error page shows the redirect address as HTML',
+    status: 'worked',
+    weakness: 'XSS',
+    severity: 'low',
+    report: 'fixed',
+    reported: day(-60),
+    bounty: '150 €',
+    body: 'Fixed after four days.',
   }),
   note(4, 60, {
     title: 'What does the team feed send to members?',
@@ -218,6 +250,13 @@ export const demo: Api = {
     changed();
     return { ...found };
   },
+  async renameLinks(project, id, old) {
+    const title = notes.find((item) => item.id === id)!.title;
+    for (const item of notes) {
+      if (item.project === project) item.body = item.body.replaceAll(`[[${old}]]`, () => `[[${title}]]`);
+    }
+    changed();
+  },
   async notes(project) {
     return copyOf(notes.filter((item) => item.project === project));
   },
@@ -323,6 +362,7 @@ export const demo: Api = {
     return {
       program: 'C:\\Program Files\\Noted\\noted.exe',
       folder: 'Documents\\Noted',
+      version: '0.2.0',
       shortcut: 'Ctrl+Shift+Space',
     };
   },
@@ -334,6 +374,11 @@ export const demo: Api = {
     return false;
   },
   async setStartWithWindows() {},
+  async checkUpdate() {
+    return null;
+  },
+  async downloadUpdate() {},
+  async installUpdate() {},
   onChange(callback) {
     listeners.add(callback);
     return () => listeners.delete(callback);

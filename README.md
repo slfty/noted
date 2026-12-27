@@ -22,6 +22,12 @@ It's made for developers and security researchers. Your notes are plain Markdown
 
 **Plan and sketch.** Move notes between to do, doing and done, give them a due day, or draw a quick diagram.
 
+**Connect your notes.** Type `[[` to link to another note. Each note also shows which ones link to it.
+
+**Track what you found.** Turn on **Security research** in Settings for this and the next two. Give a note a type and a severity, and keep the link, day and bounty of your report. The findings page shows what still needs a report, across all projects. If nobody answers, Noted reminds you.
+
+**Import requests.** Pick requests from a HAR file, or from "Save items" in Burp, and turn them into notes.
+
 **Write it up.** Turn your notes into a bug report with steps, impact and proof.
 
 **Write things down quickly.** Press `Ctrl+Shift+Space` in any app to save a thought while Noted is running.
@@ -29,6 +35,8 @@ It's made for developers and security researchers. Your notes are plain Markdown
 ## Get started
 
 [Download Noted for Windows](https://github.com/slfty/noted/releases/latest) and run the installer. It isn't signed yet, so Windows may show a warning.
+
+Noted tells you when there is a new version and asks before it installs anything. Connected AI apps may have to reconnect after an update.
 
 Noted has only been tested on Windows 11. If you'd rather build it yourself, see [Development](#development).
 
@@ -50,6 +58,7 @@ You decide for each project what an AI may do:
 - Common keys, tokens, cookies and passwords are hidden before an AI sees them. This can miss unusual ones, and it doesn't hide names or email addresses.
 - Nothing is hidden inside pictures. AIs don't get to see them, but check them before you share a report.
 - Notes can contain text from websites that tries to trick an AI. Noted tells AIs not to follow it, but that's no guarantee.
+- Noted asks GitHub for new versions. You can turn that off in the settings. It sends nothing about you or your notes.
 - Your files are not encrypted.
 
 ## Your files
@@ -82,6 +91,8 @@ cargo test --manifest-path src-tauri/Cargo.toml
 bun run tauri build    # build the installer
 bun e2e.ts src-tauri/target/release/noted.exe    # test the built app
 ```
+
+A copy you build yourself doesn't update itself. `bun run release` makes the signed installer for a release and needs the signing key.
 
 The app is built with [Tauri](https://tauri.app), React and Rust. The interface uses components from [BoardUI](https://github.com/BoardUI/boardui).
 

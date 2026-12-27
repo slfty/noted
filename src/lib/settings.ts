@@ -14,6 +14,8 @@ export type Accent = keyof typeof accents;
 export interface Settings {
   theme: 'system' | 'light' | 'dark';
   accent: Accent;
+  /** The floating one folds to icons instead of hiding. */
+  sidebar: 'simple' | 'floating';
   font: 'sans' | 'serif' | 'mono';
   textSize: number;
   pageWidth: 'normal' | 'wide' | 'full';
@@ -26,12 +28,17 @@ export interface Settings {
   aiEdits: boolean;
   /** Keep running without a window, so the quick note shortcut still works. */
   background: boolean;
+  /** Look for a new version now and then. */
+  updates: boolean;
   shortcut: string;
+  /** Findings, bug reports and imported requests. Null until the first start has looked for findings. */
+  research: boolean | null;
 }
 
 export const defaults: Settings = {
   theme: 'system',
   accent: 'black',
+  sidebar: 'simple',
   font: 'sans',
   textSize: 15,
   pageWidth: 'normal',
@@ -42,7 +49,9 @@ export const defaults: Settings = {
   wordCount: true,
   aiEdits: true,
   background: false,
+  updates: true,
   shortcut: 'Ctrl+Shift+Space',
+  research: null,
 };
 
 export const textSizes = { min: 12, max: 24 };

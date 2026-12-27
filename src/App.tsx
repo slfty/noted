@@ -9,6 +9,7 @@ import {
   RiFileCopy2Line,
   RiFileCopyLine,
   RiFileList3Line,
+  RiFileUploadLine,
   RiFolderAddLine,
   RiFolderOpenLine,
   RiForbid2Line,
@@ -29,16 +30,19 @@ import {
   RiZoomOutLine,
 } from '@remixicon/react';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { Button } from '@/components/base/buttons/button';
 import { toast, Toaster } from '@/components/base/toast/toast';
 import { api, errorText, inApp } from './api';
+import { cx } from '@/utils/cx';
 import { Board } from './components/Board';
 import { ChangesDialog } from './components/ChangesDialog';
 import { type Action, CommandPalette } from './components/CommandPalette';
 import { type Draft, Editor, type EditorHandle } from './components/Editor';
 import { EmptyState } from './components/EmptyState';
+import { Findings, loadFindings } from './components/Findings';
+import { ImportDialog } from './components/ImportDialog';
 import { ButtonMenu, type MenuEntry } from './components/Menu';
 import { NoteList, type View } from './components/NoteList';
 import { Overview } from './components/Overview';
@@ -52,8 +56,12 @@ import { Toolbar } from './components/Toolbar';
 import { TrashDialog } from './components/TrashDialog';
 import { WindowButtons } from './components/WindowButtons';
 import { useColumns } from './lib/columns';
-import { changeSettings, defaults, getSettings, resizeText } from './lib/settings';
+import { isUnanswered } from './lib/findings';
+import { NotesContext } from './lib/noteContext';
+import { readRequests, requestNotes, type SavedRequest } from './lib/requests';
+import { changeSettings, defaults, getSettings, resizeText, useSettings } from './lib/settings';
 import { allTemplates } from './lib/templates';
+import { findUpdate, findUpdateNow } from './lib/updates';
 import { type NoteActions, noteMenu } from './noteMenu';
 import type { Access, Note, NoteDraft, Plan, Project, Template } from './types';
 
@@ -67,6 +75,9 @@ interface Opened {
 // thin to look at, wider to grab
 const divider =
   'relative w-px bg-separator-border outline-none after:absolute after:inset-y-0 after:-inset-x-1 focus-visible:bg-border-focus-ring data-[separator=active]:bg-border-button-active';
+
+// reading a bigger file would freeze the window
+const longestImport = 100_000_000;
 
 const showError = (message: string) => void toast.error(message);
 
@@ -84,7 +95,11 @@ export function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
   const [view, setView] = useState<View>('overview');
   const [creating, setCreating] = useState(false);
-  const columns = useColumns();
+  const [importing, setImporting] = useState<SavedRequest[] | null>(null);
+  const { sidebar, research } = useSettings();
+  const floating = sidebar === 'floating';
+  const columns = useColumns(floating);
+  const importFile = useRef<HTMLInputElement>(null);
   const editor = useRef<EditorHandle>(null);
   const loads = useRef(0);
   const keys = useRef(0);
@@ -116,6 +131,21 @@ export function App() {
     return api.onChange(load);
   }, [load]);
 
+  // a slow disk must not keep the window open
+  const saveAll = () => Promise.race([editor.current?.finish(), new Promise((done) => setTimeout(done, 2000))]);
+
+  useEffect(() => {
+    // being offline is no reason to complain
+    const look = () => void (getSettings().updates && findUpdate(saveAll).catch(() => {}));
+    const every = () => {
+      look();
+      void lookForFindings().catch(() => {});
+    };
+    every();
+    const timer = setInterval(every, 6 * 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     const { shortcut, background } = getSettings();
     api.setShortcut(shortcut).catch((error) => showError(errorText(error)));
@@ -123,8 +153,6 @@ export function App() {
     if (!inApp) return;
 
     const app = getCurrentWindow();
-    // a slow disk must not keep the window open
-    const saveAll = () => Promise.race([editor.current?.finish(), new Promise((done) => setTimeout(done, 2000))]);
     const stops = [
       app.onCloseRequested(async (event) => {
         const stay = getSettings().background;
@@ -149,7 +177,7 @@ export function App() {
       // text fields and open windows handle their own keys first
       if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return;
       const key = event.key.toLowerCase();
-      const busy = dialog || settingsTab || sending || reporting || reviewing;
+      const busy = dialog || settingsTab || sending || reporting || reviewing || importing;
       if (key === 'k' && !event.shiftKey) setDialog((old) => (old === 'commands' ? null : 'commands'));
       else if (key === '+' || key === '=') resizeText(1);
       else if (key === '-') resizeText(-1);
@@ -183,6 +211,46 @@ export function App() {
     setView(next);
   }
 
+  /** Turns security research on for people who already have findings, and says once a day which reports have no answer. */
+  async function lookForFindings() {
+    const today = new Date().toDateString();
+    if (getSettings().research === false) return;
+    if (getSettings().research && localStorage.getItem('reminded') === today) return;
+    const findings = await loadFindings(await api.projects());
+    if (getSettings().research === null) changeSettings({ research: findings.length > 0 });
+    if (localStorage.getItem('reminded') === today) return;
+    const waiting = findings.filter((note) => isUnanswered(note));
+    if (!waiting.length) return;
+    localStorage.setItem('reminded', today);
+    toast(waiting.length === 1 ? 'A report has no answer yet' : `${waiting.length} reports have no answer yet`, {
+      description: waiting.length === 1 ? waiting[0].title : 'It may be time to ask again.',
+      id: 'reminder',
+      duration: 15_000,
+      actions: [{ label: 'Show', onClick: () => show('findings') }],
+    });
+  }
+
+  function openFrom(note: Note) {
+    if (note.project !== current) openProject(note.project);
+    open(note);
+  }
+
+  async function readImport(file: File) {
+    await attempt(async () => {
+      if (file.size > longestImport) throw new Error('This file is larger than 100 MB. Save fewer requests.');
+      const requests = readRequests(await file.text());
+      if (!requests.length) throw new Error('There are no requests in this file.');
+      setImporting(requests);
+    });
+  }
+
+  const importRequests = (requests: SavedRequest[]) =>
+    attempt(async () => {
+      for (const note of requestNotes(requests)) await api.save({ ...note, project: project!.id });
+      setImporting(null);
+      toast(requests.length === 1 ? 'Imported 1 request.' : `Imported ${requests.length} requests.`);
+    });
+
   /** Runs something that can fail and shows why it did. */
   async function attempt(action: () => Promise<unknown>) {
     try {
@@ -195,7 +263,7 @@ export function App() {
   }
 
   function openProject(id: string) {
-    show(id === current ? 'overview' : view);
+    show(id === current || view === 'findings' ? 'overview' : view);
     if (id === current) return;
     setNotes([]);
     setCurrent(id);
@@ -249,11 +317,13 @@ export function App() {
         await latest(note);
         setSending([note.id]);
       }),
-    report: (note) =>
-      attempt(async () => {
-        await latest(note);
-        await report([note.id]);
-      }),
+    report: research
+      ? (note) =>
+          attempt(async () => {
+            await latest(note);
+            await report([note.id]);
+          })
+      : undefined,
     saveTemplate: (note) =>
       attempt(async () => {
         const { title, body } = await latest(note);
@@ -269,8 +339,9 @@ export function App() {
       }),
     duplicate: (note) =>
       attempt(async () => {
-        const { title, body, kind, status, plan, due } = await latest(note);
-        open(await api.save({ project: note.project, title: `${title} (copy)`, body, kind, status, plan, due }));
+        const { title, body, kind, status, plan, due, weakness, severity } = await latest(note);
+        const copy = { title: `${title} (copy)`, body, kind, status, plan, due, weakness, severity };
+        open(await api.save({ project: note.project, ...copy }));
       }),
     move: (moving, to) =>
       attempt(async () => {
@@ -320,11 +391,17 @@ export function App() {
     });
 
   const templateMenu: MenuEntry[] = [
-    ...allTemplates(templates).map((template) => ({
+    ...allTemplates(templates, !!research).map((template) => ({
       label: template.name,
       icon: RiFileList3Line,
       run: () => open(null, template),
     })),
+    ...(research
+      ? [
+          'line' as const,
+          { label: 'Import from Burp or HAR', icon: RiFileUploadLine, run: () => importFile.current?.click() },
+        ]
+      : []),
     ...(templates.length
       ? [
           'line' as const,
@@ -359,7 +436,7 @@ export function App() {
     if (project)
       list.push({ label: 'New note', icon: RiAddLine, shortcut: 'Ctrl N', words: 'add write', run: () => open(null) });
     if (project) {
-      for (const template of allTemplates(templates)) {
+      for (const template of allTemplates(templates, !!research)) {
         list.push({
           label: `New from template: ${template.name}`,
           icon: RiFileList3Line,
@@ -367,6 +444,17 @@ export function App() {
           run: () => open(null, template),
         });
       }
+    }
+    if (project && research) {
+      list.push(
+        {
+          label: 'Import from Burp or HAR',
+          icon: RiFileUploadLine,
+          words: 'requests file browser proxy',
+          run: () => importFile.current?.click(),
+        },
+        { label: 'Findings', icon: RiBugLine, words: 'vulnerabilities reports bounty', run: () => show('findings') },
+      );
     }
     if (project && opened && !openNote?.pending) {
       list.push({
@@ -424,12 +512,12 @@ export function App() {
       );
     }
     const evidence = reportable();
-    if (evidence.length > 0) {
+    if (research && evidence.length > 0) {
       list.push({
         label: 'Write a bug report',
         icon: RiBugLine,
         words: 'finding vulnerability draft',
-        run: () => void (openNote ? actions.report(openNote) : attempt(() => report(evidence.map((note) => note.id)))),
+        run: () => void (openNote ? actions.report?.(openNote) : attempt(() => report(evidence.map((note) => note.id)))),
       });
     }
     if (kept.length > 0) {
@@ -510,9 +598,11 @@ export function App() {
       return (
         <EmptyState title={selected.length === 1 ? '1 note selected' : `${selected.length} notes selected`}>
           <Button onClick={() => setSending(selected)}>Send to AI</Button>
-          <Button variant="secondary" onClick={() => attempt(() => report(selected))}>
-            Write a bug report
-          </Button>
+          {research && (
+            <Button variant="secondary" onClick={() => attempt(() => report(selected))}>
+              Write a bug report
+            </Button>
+          )}
           {projects!.length > 1 && (
             <ButtonMenu
               entries={projects!
@@ -547,10 +637,19 @@ export function App() {
           onDisk={notes.find((note) => note.id === openNote?.id)}
           menu={openNote ? menuFor(openNote) : []}
           onSaved={(note) => setOpened((old) => (old?.key === opened.key ? { ...old, note } : old))}
+          onLinksChanged={load}
           onReview={setReviewing}
           onSend={(id) => setSending([id])}
           onError={showError}
         />
+      );
+    }
+    if (view === 'findings' && research) {
+      return (
+        <>
+          <Toolbar label="All projects" />
+          <Findings projects={projects!} onOpen={openFrom} onError={showError} />
+        </>
       );
     }
     if (view === 'board') {
@@ -576,6 +675,10 @@ export function App() {
     );
   }
 
+  const shown = view === 'findings' && !research ? 'overview' : view;
+  const page = !opened && selected.length === 0 ? shown : null;
+  const links = useMemo(() => ({ notes, open: (note: Note) => open(note) }), [notes]);
+
   return (
     <div className="h-full select-none">
       {projects && (
@@ -589,24 +692,31 @@ export function App() {
             maxSize={360}
             groupResizeBehavior="preserve-pixel-size"
           >
-            <ProjectSidebar
-              projects={projects ?? []}
-              current={current}
-              creating={creating}
-              onCreating={setCreating}
-              onOpen={openProject}
-              onCreate={create}
-              onSearch={() => setDialog('commands')}
-              onRename={(id, name) => attempt(() => api.renameProject(id, name))}
-              onColor={(id, color) => attempt(() => api.setColor(id, color))}
-              onAccess={setAccess}
-              onTrash={trashProject}
-              onSetup={() => setDialog('setup')}
-              onSettings={() => setSettingsTab('general')}
-              onOpenTrash={() => setDialog('trash')}
-            />
+            <div className={cx('h-full', floating && 'p-2')}>
+              <ProjectSidebar
+                projects={projects ?? []}
+                current={current}
+                creating={creating}
+                onCreating={(on) => (on ? startProject() : setCreating(false))}
+                onOpen={openProject}
+                onCreate={create}
+                onSearch={() => setDialog('commands')}
+                onRename={(id, name) => attempt(() => api.renameProject(id, name))}
+                onColor={(id, color) => attempt(() => api.setColor(id, color))}
+                onAccess={setAccess}
+                onTrash={trashProject}
+                findings={page === 'findings'}
+                onFindings={research ? () => show('findings') : undefined}
+                floating={floating}
+                folded={columns.folded}
+                onToggle={columns.toggleProjects}
+                onSetup={() => setDialog('setup')}
+                onSettings={() => setSettingsTab('general')}
+                onOpenTrash={() => setDialog('trash')}
+              />
+            </div>
           </Panel>
-          <Separator className={divider} />
+          <Separator className={cx(divider, floating && 'bg-transparent')} />
           {project && (
             <>
               <Panel
@@ -620,7 +730,7 @@ export function App() {
                   project={project}
                   notes={notes}
                   openId={openNote?.id ?? null}
-                  view={!opened && selected.length === 0 ? view : null}
+                  view={page}
                   selected={selected}
                   onOpen={open}
                   menu={menuFor}
@@ -629,7 +739,7 @@ export function App() {
                   onSelect={toggleSelected}
                   onNew={() => open(null)}
                   templates={templateMenu}
-                  onToggleProjects={columns.toggleProjects}
+                  onToggleProjects={floating ? undefined : columns.toggleProjects}
                 />
               </Panel>
               <Separator className={divider} />
@@ -637,7 +747,7 @@ export function App() {
           )}
           <Panel id="note" minSize={380}>
             <main className="flex h-full min-w-0 flex-col">
-              {detail()}
+              <NotesContext value={links}>{detail()}</NotesContext>
               {projects?.length === 0 && (
                 <EmptyState title="Welcome to Noted" text="Create a project for each app, target or idea you work on.">
                   <Button onClick={startProject}>Create a project</Button>
@@ -648,6 +758,18 @@ export function App() {
         </Group>
       )}
       <WindowButtons />
+      <input
+        ref={importFile}
+        type="file"
+        accept=".har,.json,.xml"
+        aria-label="File with requests"
+        hidden
+        onChange={(event) => {
+          const [file] = event.target.files ?? [];
+          event.target.value = '';
+          if (file) void readImport(file);
+        }}
+      />
 
       {dialog === 'commands' && (
         <CommandPalette
@@ -655,10 +777,7 @@ export function App() {
           projects={projects ?? []}
           recent={notes.toSorted((a, b) => b.updated.localeCompare(a.updated)).slice(0, 4)}
           onProject={openProject}
-          onNote={(note) => {
-            if (note.project !== current) openProject(note.project);
-            open(note);
-          }}
+          onNote={openFrom}
           onClose={() => setDialog(null)}
           onError={showError}
         />
@@ -672,7 +791,16 @@ export function App() {
           tab={settingsTab}
           onClose={() => setSettingsTab(null)}
           onResetColumns={columns.reset}
+          onUpdate={() => findUpdateNow(saveAll)}
           onError={showError}
+        />
+      )}
+      {importing && project && (
+        <ImportDialog
+          requests={importing}
+          project={project.name}
+          onImport={importRequests}
+          onClose={() => setImporting(null)}
         />
       )}
       {sending && project && (

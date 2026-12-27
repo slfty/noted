@@ -6,10 +6,12 @@ import { cx } from '@/utils/cx';
 import { toast } from '@/components/base/toast/toast';
 import { api, errorText, openLink } from '../api';
 import { toggleTask } from '../lib/format';
+import { remarkNotes } from '../lib/links';
 import { remarkPaths } from '../lib/paths';
 import { pictureName } from '../lib/pictures';
 import { sketchId } from '../lib/sketch';
 import { CopyButton } from './CopyButton';
+import { NoteLink } from './NoteLinks';
 import { Picture } from './Picture';
 import { SketchPicture } from './SketchPicture';
 
@@ -30,7 +32,8 @@ function CodeBox({ children }: { children?: ReactNode }) {
 const basics: Components = {
   pre: ({ children }) => <CodeBox>{children}</CodeBox>,
   a: ({ href = '', children, ...props }) => {
-    const path = (props as { 'data-path'?: string })['data-path'];
+    const { 'data-path': path, 'data-note': note } = props as { 'data-path'?: string; 'data-note'?: string };
+    if (note) return <NoteLink title={note} />;
     return (
       <a
         href={href}
@@ -96,7 +99,7 @@ export const Markdown = memo(function Markdown({ text, className, onChange, onSk
 
   return (
     <div className={cx('markdown', className)} onClick={click}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkPaths]} rehypePlugins={[rehypeHighlight]} components={components}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, remarkPaths, remarkNotes]} rehypePlugins={[rehypeHighlight]} components={components}>
         {text}
       </ReactMarkdown>
     </div>

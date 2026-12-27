@@ -11,15 +11,18 @@ use std::time::Duration;
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::menu::MenuBuilder;
 use tauri::tray::{TrayIconBuilder, TrayIconEvent};
+use tauri::utils::platform::bundle_type;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use tauri_plugin_opener::OpenerExt;
-use tauri_plugin_window_state::StateFlags;
+use tauri_plugin_updater::{Update, UpdaterExt};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 use vault::{as_context, Access, Note, Project, Result, Template, Trashed, Vault};
 
 const TRAY: &str = "noted";
+const REMEMBERED: StateFlags = StateFlags::SIZE.union(StateFlags::MAXIMIZED);
 
 #[derive(Serialize)]
 struct Handoff {
@@ -32,11 +35,16 @@ struct Setup {
     /// The program that AI apps start, with "mcp" behind it.
     program: String,
     folder: String,
+    version: String,
     shortcut: Option<String>,
 }
 
 /// The quick note shortcut that works right now, if any.
 struct Shortcut(Mutex<Option<String>>);
+
+/// The newer version that was found, and its installer once it is downloaded.
+#[derive(Default)]
+struct NewVersion(Mutex<Option<(Update, Vec<u8>)>>);
 
 #[tauri::command(async)]
 fn list_projects(vault: State<Vault>) -> Result<Vec<Project>> {
@@ -66,6 +74,11 @@ fn settle_note(vault: State<Vault>, project: String, id: String, keep: bool) -> 
     } else {
         vault.undo_changes(&project, &id)
     }
+}
+
+#[tauri::command(async)]
+fn rename_links(vault: State<Vault>, project: String, id: String, old: String) -> Result<()> {
+    vault.rename_links(&project, &id, &old)
 }
 
 #[tauri::command(async)]
@@ -230,11 +243,12 @@ fn copy_text(app: AppHandle, text: String) -> Result<()> {
 }
 
 #[tauri::command(async)]
-fn setup_info(vault: State<Vault>, shortcut: State<Shortcut>) -> Result<Setup> {
+fn setup_info(app: AppHandle, vault: State<Vault>, shortcut: State<Shortcut>) -> Result<Setup> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     Ok(Setup {
         program: exe.display().to_string(),
         folder: vault.root().display().to_string(),
+        version: app.package_info().version.to_string(),
         shortcut: shortcut.0.lock().unwrap().clone(),
     })
 }
@@ -278,6 +292,53 @@ fn set_background(app: AppHandle, enabled: bool) -> Result<()> {
         .ok_or("The tray icon is missing.")?
         .set_visible(enabled)
         .map_err(|e| e.to_string())
+}
+
+/// Returns the version that can be installed, if there is a newer one.
+#[tauri::command]
+async fn check_update(app: AppHandle, found: State<'_, NewVersion>) -> Result<Option<String>> {
+    // the installer replaces an installed copy, and this is not one
+    if bundle_type().is_none() {
+        return Err("This copy was built from source, so it cannot update itself.".into());
+    }
+    let handle = app.clone();
+    let updater = app
+        .updater_builder()
+        .timeout(Duration::from_secs(20))
+        .on_before_exit(move || {
+            let _ = handle.save_window_state(REMEMBERED);
+            handle.cleanup_before_exit();
+        })
+        .build()
+        .map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    let version = update.as_ref().map(|u| u.version.clone());
+    *found.0.lock().unwrap() = update.map(|u| (u, Vec::new()));
+    Ok(version)
+}
+
+#[tauri::command]
+async fn download_update(found: State<'_, NewVersion>) -> Result<()> {
+    let update = found.0.lock().unwrap().as_ref().map(|(u, _)| u.clone());
+    let update = update.ok_or("There is no update.")?;
+    // this also checks the signature
+    let installer = update
+        .download(|_, _| {}, || {})
+        .await
+        .map_err(|e| e.to_string())?;
+    *found.0.lock().unwrap() = Some((update, installer));
+    Ok(())
+}
+
+/// Starts the installer, which closes Noted and opens it again.
+#[tauri::command(async)]
+fn install_update(found: State<NewVersion>) -> Result<()> {
+    match found.0.lock().unwrap().take() {
+        Some((update, installer)) if !installer.is_empty() => {
+            update.install(installer).map_err(|e| e.to_string())
+        }
+        _ => Err("The update is not downloaded yet.".into()),
+    }
 }
 
 fn open_capture(app: &AppHandle) {
@@ -383,10 +444,11 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_state_flags(StateFlags::SIZE | StateFlags::MAXIMIZED)
+                .with_state_flags(REMEMBERED)
                 .build(),
         )
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::Builder::new().build())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
@@ -405,6 +467,7 @@ pub fn run() {
             app.manage(vault);
             // the window sets the shortcut from its settings
             app.manage(Shortcut(Mutex::new(None)));
+            app.manage(NewVersion::default());
             add_tray(app.handle())?;
             Ok(())
         })
@@ -425,6 +488,7 @@ pub fn run() {
             set_access,
             earlier_note,
             settle_note,
+            rename_links,
             list_notes,
             save_note,
             trash_note,
@@ -454,6 +518,9 @@ pub fn run() {
             send_handoff,
             copy_text,
             setup_info,
+            check_update,
+            download_update,
+            install_update,
             open_folder,
             show_file
         ])

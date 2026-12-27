@@ -1,11 +1,15 @@
-import { type ClipboardEvent, type KeyboardEvent, type RefObject, useRef, useState } from 'react';
+import { type ClipboardEvent, type KeyboardEvent, type RefObject, useContext, useRef, useState } from 'react';
 import { LinkButton } from '@/components/base/buttons/link-button';
 import { cx } from '@/utils/cx';
+import { caretPlace } from '../lib/caret';
 import { continueList, type Edit, type Format, format, indent } from '../lib/format';
+import { linkName, suggestNotes, unfinishedLink } from '../lib/links';
+import { NotesContext } from '../lib/noteContext';
 import { picturesIn } from '../lib/pictures';
 import { useSettings } from '../lib/settings';
 import { type Pasted, recognize } from '../paste';
-import type { Kind } from '../types';
+import type { Kind, Note } from '../types';
+import { LinkSuggestions } from './NoteLinks';
 
 const shortcuts: Record<string, Format> = {
   KeyH: 'heading',
@@ -52,6 +56,8 @@ interface Props {
   onSubmit: () => void;
   onCancel?: () => void;
   label: string;
+  /** The note this text belongs to, which should not link to itself. */
+  noteId?: string;
   className?: string;
   placeholder?: string;
   autoFocus?: boolean;
@@ -67,6 +73,7 @@ export function PasteArea({
   onSubmit,
   onCancel,
   label,
+  noteId,
   placeholder,
   autoFocus,
   inputRef,
@@ -76,6 +83,39 @@ export function PasteArea({
   const own = useRef<HTMLTextAreaElement>(null);
   const area = inputRef ?? own;
   const [pasted, setPasted] = useState<(Pasted & { raw: string }) | null>(null);
+
+  const { notes } = useContext(NotesContext);
+  const [link, setLink] = useState<{ typed: string; end: number; active: number } | null>(null);
+  const suggested = link ? suggestNotes(notes, link.typed).filter(({ id }) => id !== noteId) : [];
+
+  /** Looks for an unfinished link whenever the cursor moves. */
+  function followCursor({ value, selectionStart, selectionEnd }: HTMLTextAreaElement) {
+    const typed = selectionStart === selectionEnd ? unfinishedLink(value, selectionStart) : null;
+    if (typed === null) return setLink(null);
+    setLink((old) => (old?.typed === typed && old.end === selectionStart ? old : { typed, end: selectionStart, active: 0 }));
+  }
+
+  function addLink({ title }: Note) {
+    if (!link || !area.current) return;
+    const text = `[[${linkName(title)}]]`;
+    const start = link.end - link.typed.length - 2;
+    const end = value.startsWith(']]', link.end) ? link.end + 2 : link.end;
+    applyEdit(area.current, { start, end, text, select: [start + text.length, start + text.length] });
+    setLink(null);
+  }
+
+  /** Keys for the list of notes. Returns false when they are meant for the text. */
+  function chooseLink(event: KeyboardEvent) {
+    if (!link || !suggested.length || event.ctrlKey || event.metaKey) return false;
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (step) setLink({ ...link, active: (link.active + step + suggested.length) % suggested.length });
+    else if (event.key === 'Enter' || event.key === 'Tab') addLink(suggested[link.active]);
+    else if (event.key === 'Escape') setLink(null);
+    else return false;
+    event.preventDefault();
+    event.stopPropagation();
+    return true;
+  }
 
   function paste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const raw = event.clipboardData.getData('text/plain');
@@ -112,6 +152,7 @@ export function PasteArea({
   }
 
   function keyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (chooseLink(event)) return;
     const { selectionStart, selectionEnd } = event.currentTarget;
     const control = (event.ctrlKey || event.metaKey) && !event.altKey;
     const kind = control && (event.shiftKey ? shiftShortcuts : shortcuts)[event.code];
@@ -132,7 +173,7 @@ export function PasteArea({
   }
 
   return (
-    <>
+    <div className="relative">
       <textarea
         className={cx(
           'field-sizing-content w-full resize-none bg-transparent font-(family-name:--note-font) text-(length:--note-size) leading-[1.65] outline-none placeholder:text-text-tertiary',
@@ -145,10 +186,23 @@ export function PasteArea({
         placeholder={placeholder}
         autoFocus={autoFocus}
         spellCheck={spelling}
-        onChange={(event) => onChange(event.target.value)}
+        onChange={(event) => {
+          onChange(event.target.value);
+          followCursor(event.target);
+        }}
         onPaste={paste}
         onKeyDown={keyDown}
+        onSelect={(event) => followCursor(event.currentTarget)}
+        onBlur={() => setLink(null)}
       />
+      {link && area.current && suggested.length > 0 && (
+        <LinkSuggestions
+          notes={suggested}
+          active={link.active}
+          place={caretPlace(area.current, link.end - link.typed.length)}
+          onPick={addLink}
+        />
+      )}
       {pasted && value.includes(pasted.text) && (
         <p className="pt-2 text-body-2-regular text-text-secondary">
           Formatted as {pasted.label}.{' '}
@@ -157,6 +211,6 @@ export function PasteArea({
           </LinkButton>
         </p>
       )}
-    </>
+    </div>
   );
 }

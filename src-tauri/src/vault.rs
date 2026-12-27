@@ -1,5 +1,6 @@
 //! Notes are plain Markdown files: <vault>/<project>/<note>.md.
 use chrono::Local;
+use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
@@ -11,6 +12,15 @@ pub type Result<T> = std::result::Result<T, String>;
 
 const KINDS: [&str; 4] = ["note", "request", "code", "output"];
 const STATUSES: [&str; 4] = ["none", "next", "worked", "dead-end"];
+const REPORTS: [&str; 6] = [
+    "",
+    "reported",
+    "confirmed",
+    "fixed",
+    "declined",
+    "duplicate",
+];
+const SEVERITIES: [&str; 5] = ["", "critical", "high", "medium", "low"];
 const PLANS: [&str; 4] = ["none", "todo", "doing", "done"];
 const COLORS: [&str; 9] = [
     "", "red", "orange", "yellow", "green", "teal", "blue", "violet", "pink",
@@ -42,6 +52,19 @@ pub struct Note {
     pub plan: String,
     /// A day like 2026-12-31, or empty.
     pub due: String,
+    /// The kind of vulnerability, like XSS, or empty.
+    pub weakness: String,
+    /// Critical, high, medium, low, or empty.
+    pub severity: String,
+    /// What happened to its report. Empty means not reported.
+    pub report: String,
+    /// Web address of the report.
+    pub report_link: String,
+    /// The day it was sent, like 2026-12-31, or empty.
+    pub reported: String,
+    pub bounty: String,
+    /// The day to ask again when nobody answered.
+    pub remind: String,
     pub created: String,
     pub updated: String,
     pub body: String,
@@ -174,6 +197,11 @@ fn slug(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
+fn one_line(text: &str, longest: usize) -> String {
+    let words = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    words.chars().take(longest).collect()
+}
+
 fn allowed(value: &str, list: &[&str]) -> String {
     if list.contains(&value) {
         value
@@ -188,6 +216,33 @@ fn day(value: &str) -> String {
     chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
         .map(|date| date.to_string())
         .unwrap_or_default()
+}
+
+fn web_link(value: &str) -> String {
+    let link = one_line(value, 500);
+    let known = link.starts_with("https://") || link.starts_with("http://");
+    if known {
+        link
+    } else {
+        String::new()
+    }
+}
+
+/// Links find a note even when marks or capitals in its title differ.
+fn link_key(title: &str) -> String {
+    title
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// A title without the characters that mean something in Markdown or in a link.
+fn link_name(title: &str) -> String {
+    let plain = title.replace("://", " ").replace("www.", "www ");
+    let marks = |c: char| r"[]|*_`~<>\@".contains(c);
+    one_line(&plain.replace(marks, " "), 160)
 }
 
 fn first_line(body: &str) -> String {
@@ -242,6 +297,13 @@ fn parse(raw: &str) -> Note {
             "pinned" => note.pinned = value.trim() == "true",
             "plan" => note.plan = unquote(value),
             "due" => note.due = day(&unquote(value)),
+            "weakness" => note.weakness = one_line(&unquote(value), 40),
+            "severity" => note.severity = unquote(value).to_lowercase(),
+            "report" => note.report = unquote(value),
+            "report_link" => note.report_link = web_link(&unquote(value)),
+            "reported" => note.reported = day(&unquote(value)),
+            "bounty" => note.bounty = one_line(&unquote(value), 40),
+            "remind" => note.remind = day(&unquote(value)),
             "created" => note.created = unquote(value),
             "updated" => note.updated = unquote(value),
             _ => note.extra.push(line.to_string()),
@@ -250,6 +312,8 @@ fn parse(raw: &str) -> Note {
     note.kind = allowed(&note.kind, &KINDS);
     note.status = allowed(&note.status, &STATUSES);
     note.plan = allowed(&note.plan, &PLANS);
+    note.severity = allowed(&note.severity, &SEVERITIES);
+    note.report = allowed(&note.report, &REPORTS);
     note.body = body.strip_prefix('\n').unwrap_or(body).to_string();
     note
 }
@@ -277,6 +341,24 @@ fn render(note: &Note) -> String {
     }
     if !note.due.is_empty() {
         out.push_str(&format!("due: {}\n", note.due));
+    }
+    if !note.weakness.is_empty() {
+        out.push_str(&format!("weakness: {}\n", quoted(&note.weakness)));
+    }
+    for (key, value) in [
+        ("severity", &note.severity),
+        ("report", &note.report),
+        ("reported", &note.reported),
+        ("remind", &note.remind),
+    ] {
+        if !value.is_empty() {
+            out.push_str(&format!("{key}: {value}\n"));
+        }
+    }
+    for (key, value) in [("report_link", &note.report_link), ("bounty", &note.bounty)] {
+        if !value.is_empty() {
+            out.push_str(&format!("{key}: {}\n", quoted(value)));
+        }
     }
     out.push_str(&format!(
         "created: {}\nupdated: {}\n",
@@ -621,18 +703,19 @@ impl Vault {
         note.title = if note.title.trim().is_empty() {
             first_line(&note.body)
         } else {
-            note.title
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .chars()
-                .take(160)
-                .collect()
+            one_line(&note.title, 160)
         };
         note.kind = allowed(&note.kind, &KINDS);
         note.status = allowed(&note.status, &STATUSES);
         note.plan = allowed(&note.plan, &PLANS);
         note.due = day(&note.due);
+        note.weakness = one_line(&note.weakness, 40);
+        note.severity = allowed(&note.severity.to_lowercase(), &SEVERITIES);
+        note.report = allowed(&note.report, &REPORTS);
+        note.report_link = web_link(&note.report_link);
+        note.reported = day(&note.reported);
+        note.bounty = one_line(&note.bounty, 40);
+        note.remind = day(&note.remind);
         note.updated = now();
         if note.author.is_empty() {
             note.author = "me".into();
@@ -659,6 +742,38 @@ impl Vault {
         }
         write_atomic(&self.note_path(&note.project, &note.id)?, &render(&note))?;
         self.note(&note.project, &note.id)
+    }
+
+    /// Changes [[old title]] in the other notes after a note got a new title.
+    pub fn rename_links(&self, project: &str, id: &str, old: &str) -> Result<()> {
+        let title = self.note(project, id)?.title;
+        let old = link_key(old);
+        if old.is_empty() || old == link_key(&title) || link_key(&title).is_empty() {
+            return Ok(());
+        }
+        let notes = self.notes(project)?;
+        // the links may belong to another note with the old title
+        if notes
+            .iter()
+            .any(|n| n.id != id && link_key(&n.title) == old)
+        {
+            return Ok(());
+        }
+        let links = Regex::new(r"\[\[([^\[\]|\n]+)\]\]").map_err(|e| e.to_string())?;
+        for mut note in notes.into_iter().filter(|n| n.id != id) {
+            let body = links.replace_all(&note.body, |found: &Captures| {
+                if link_key(&found[1]) == old {
+                    format!("[[{}]]", link_name(&title))
+                } else {
+                    found[0].to_string()
+                }
+            });
+            if body != note.body {
+                note.body = body.into_owned();
+                write_atomic(&self.note_path(project, &note.id)?, render(&note))?;
+            }
+        }
+        Ok(())
     }
 
     /// Moves a note to another project and returns it with its new id.
@@ -1041,6 +1156,25 @@ pub fn as_context(note: &Note) -> String {
     if !note.due.is_empty() {
         facts.push(format!("due: {}", note.due));
     }
+    if !note.weakness.is_empty() || !note.severity.is_empty() || !note.report.is_empty() {
+        let report = match note.report.as_str() {
+            "" => "not reported",
+            report => report,
+        };
+        for (name, value) in [
+            ("vulnerability", note.weakness.as_str()),
+            ("severity", &note.severity),
+            ("report", report),
+            ("report link", &note.report_link),
+            ("reported on", &note.reported),
+            ("bounty", &note.bounty),
+            ("ask again on", &note.remind),
+        ] {
+            if !value.is_empty() {
+                facts.push(format!("{name}: {value}"));
+            }
+        }
+    }
     if note.pending {
         facts.push("not reviewed by the user".into());
     }
@@ -1248,6 +1382,61 @@ mod tests {
         vault.empty_trash().unwrap();
         assert!(vault.trashed().unwrap().is_empty());
         assert_eq!(vault.notes(&gone.project).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn findings_are_kept() {
+        let (_dir, vault) = vault();
+        let mut note = add(&vault, "first");
+        note.weakness = "Broken access\ncontrol".into();
+        note.report = "reported".into();
+        let note = vault.save(note).unwrap();
+        let mut note = vault.note(&note.project, &note.id).unwrap();
+        assert_eq!(note.weakness, "Broken access control");
+        assert!(as_context(&note).contains("report: reported"));
+
+        note.severity = "High".into();
+        note.report_link = "https://bugs.test/1".into();
+        note.reported = "2026-12-20".into();
+        note.bounty = "500 \"euro\"".into();
+        note.remind = "soon".into();
+        let mut note = vault.save(note).unwrap();
+        assert_eq!((note.severity.as_str(), note.remind.as_str()), ("high", ""));
+        assert_eq!(note.bounty, "500 \"euro\"");
+        assert_eq!(note.reported, "2026-12-20");
+        assert_eq!(note.report_link, "https://bugs.test/1");
+
+        note.report_link = "javascript:alert(1)".into();
+        let mut note = vault.save(note).unwrap();
+        assert_eq!(note.report_link, "");
+
+        note.report = "sold".into();
+        assert_eq!(vault.save(note).unwrap().report, "");
+    }
+
+    #[test]
+    fn links_follow_a_new_title() {
+        let (_dir, vault) = vault();
+        let mut target = add(&vault, "Login `token` leak");
+        let body = "see [[login token leak]] and [[Other]]";
+        let other = add(&vault, body);
+        target.title = "Token *leak*".into();
+        let target = vault.save(target).unwrap();
+        vault
+            .rename_links("work", &target.id, "Login `token` leak")
+            .unwrap();
+        let changed = vault.note("work", &other.id).unwrap();
+        assert_eq!(changed.body.trim(), "see [[Token leak]] and [[Other]]");
+        assert_eq!(changed.updated, other.updated);
+
+        // two notes with one title, so nobody knows which one was meant
+        add(&vault, "Double");
+        let mut double = add(&vault, "Double");
+        let link = add(&vault, "x [[Double]]");
+        double.title = "Single".into();
+        let double = vault.save(double).unwrap();
+        vault.rename_links("work", &double.id, "Double").unwrap();
+        assert_eq!(vault.note("work", &link.id).unwrap().body, link.body);
     }
 
     #[test]

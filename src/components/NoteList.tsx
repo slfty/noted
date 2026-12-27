@@ -12,6 +12,7 @@ import { type KeyboardEvent, type MouseEvent, useState } from 'react';
 import { Button } from '@/components/base/buttons/button';
 import { LinkButton } from '@/components/base/buttons/link-button';
 import { period, shortDate } from '../lib/dates';
+import { findingText, isFinding } from '../lib/findings';
 import { changeSettings, type Settings, useSettings } from '../lib/settings';
 import { snippet } from '../lib/text';
 import { type Note, type Project, type Status, statusLabels } from '../types';
@@ -22,7 +23,7 @@ import { Scroll } from './Scroll';
 import { StatusIcon } from './StatusPicker';
 import { Tip } from './Tip';
 
-export type View = 'overview' | 'board';
+export type View = 'overview' | 'board' | 'findings';
 
 interface Props {
   project: Project;
@@ -38,7 +39,8 @@ interface Props {
   onSelect: (id: string) => void;
   onNew: () => void;
   templates: MenuEntry[];
-  onToggleProjects: () => void;
+  /** Missing when the sidebar has its own button for this. */
+  onToggleProjects?: () => void;
 }
 
 const sorts: Record<Settings['sort'], string> = {
@@ -122,16 +124,18 @@ export function NoteList({
   return (
     <section className="flex h-full flex-col" aria-label="Notes">
       <header className="flex h-14 shrink-0 items-center gap-1 px-3" data-tauri-drag-region>
-        <Tip label="Show or hide projects" keys="Ctrl Shift B">
-          <Button
-            variant="ghost"
-            size="small"
-            iconOnly
-            leadingIcon={RiSideBarLine}
-            aria-label="Show or hide projects"
-            onClick={onToggleProjects}
-          />
-        </Tip>
+        {onToggleProjects && (
+          <Tip label="Show or hide projects" keys="Ctrl Shift B">
+            <Button
+              variant="ghost"
+              size="small"
+              iconOnly
+              leadingIcon={RiSideBarLine}
+              aria-label="Show or hide projects"
+              onClick={onToggleProjects}
+            />
+          </Tip>
+        )}
         {project.color && (
           <RiCircleFill data-color={project.color} className="ml-1 size-2.5 shrink-0 text-(--project)" aria-hidden />
         )}
@@ -158,16 +162,18 @@ export function NoteList({
             onClick={onNew}
           />
         </Tip>
-        <ButtonMenu entries={templates}>
-          <Button
-            variant="ghost"
-            size="small"
-            iconOnly
-            leadingIcon={RiArrowDownSLine}
-            aria-label="New note from a template"
-            title="New note from a template"
-          />
-        </ButtonMenu>
+        {templates.length > 0 && (
+          <ButtonMenu entries={templates}>
+            <Button
+              variant="ghost"
+              size="small"
+              iconOnly
+              leadingIcon={RiArrowDownSLine}
+              aria-label="New note from a template"
+              title="New note from a template"
+            />
+          </ButtonMenu>
+        )}
       </header>
       <Scroll className="px-2 pt-2 pb-4" onKeyDown={moveFocus}>
         {views.map(({ view: name, label, icon: Icon }) => (
@@ -210,6 +216,9 @@ export function NoteList({
                         <time className="mr-1.5 tabular-nums" dateTime={note.created}>
                           {shortDate(sort === 'updated' ? note.updated : note.created)}
                         </time>
+                        {settings.research && isFinding(note) && (
+                          <span className="mr-1.5 text-text-primary">{findingText(note)}</span>
+                        )}
                         {snippet(note)}
                       </span>
                     </ListRow>

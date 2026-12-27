@@ -18,6 +18,7 @@ import {
 import { flushSync } from 'react-dom';
 import { Chip } from '@/components/base/badges/chip';
 import { Button } from '@/components/base/buttons/button';
+import { cx } from '@/utils/cx';
 import { api, errorText } from '../api';
 import { longDate } from '../lib/dates';
 import { countWords, type Format } from '../lib/format';
@@ -26,9 +27,11 @@ import { useSettings } from '../lib/settings';
 import { sketchLink } from '../lib/sketch';
 import { splitTitle } from '../lib/text';
 import type { Note, Template } from '../types';
+import { FindingPicker } from './FindingPicker';
 import { FormatBar } from './FormatBar';
 import { ButtonMenu, type MenuEntry } from './Menu';
 import { NoteBody } from './NoteBody';
+import { LinkedFrom } from './NoteLinks';
 import { Notice } from './Notice';
 import { Page } from './Page';
 import { formatText, insertBlock, PasteArea } from './PasteArea';
@@ -36,9 +39,25 @@ import { PlanPicker } from './PlanPicker';
 import { SketchDialog } from './SketchDialog';
 import { StatusPicker } from './StatusPicker';
 import { Tip } from './Tip';
-import { Toolbar } from './Toolbar';
+import { quiet, Toolbar } from './Toolbar';
 
-export type Draft = Pick<Note, 'title' | 'body' | 'kind' | 'status' | 'pinned' | 'plan' | 'due'>;
+export type Draft = Pick<
+  Note,
+  | 'title'
+  | 'body'
+  | 'kind'
+  | 'status'
+  | 'pinned'
+  | 'plan'
+  | 'due'
+  | 'weakness'
+  | 'severity'
+  | 'report'
+  | 'report_link'
+  | 'reported'
+  | 'bounty'
+  | 'remind'
+>;
 
 /** What menus and the command palette can do with the open note. */
 export interface EditorHandle {
@@ -62,6 +81,8 @@ interface Props {
   onDisk?: Note;
   menu: MenuEntry[];
   onSaved: (note: Note) => void;
+  /** Other notes have new text, because this one got a new title. */
+  onLinksChanged: () => void;
   /** Opens what an AI changed. */
   onReview: (note: Note) => void;
   onSend: (id: string) => void;
@@ -78,18 +99,37 @@ const draftOf = (note: Note | null, template?: Template): Draft => ({
   pinned: note?.pinned ?? false,
   plan: note?.plan ?? 'none',
   due: note?.due ?? '',
+  weakness: note?.weakness ?? '',
+  severity: note?.severity ?? '',
+  report: note?.report ?? '',
+  report_link: note?.report_link ?? '',
+  reported: note?.reported ?? '',
+  bounty: note?.bounty ?? '',
+  remind: note?.remind ?? '',
 });
 
 const changedAt = (note: Note) => Number(note.rev.split('-')[0]);
 
 /** Shows one note and saves it while you type. */
-export function Editor({ ref, project, note, template, onDisk, menu, onSaved, onReview, onSend, onError }: Props) {
+export function Editor({
+  ref,
+  project,
+  note,
+  template,
+  onDisk,
+  menu,
+  onSaved,
+  onLinksChanged,
+  onReview,
+  onSend,
+  onError,
+}: Props) {
   const [draft, setDraft] = useState(() => draftOf(note, template));
   const [writing, setWriting] = useState(!note);
   const [conflict, setConflict] = useState(false);
   /** The open sketch. Its id is null while it is new. */
   const [sketch, setSketch] = useState<{ id: string | null } | null>(null);
-  const { formatBar, wordCount, aiEdits } = useSettings();
+  const { formatBar, wordCount, aiEdits, research } = useSettings();
 
   const picker = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
@@ -98,6 +138,8 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
 
   const current = useRef(draft);
   const saved = useRef(note);
+  /** The title that links in other notes use. */
+  const linked = useRef(note?.title);
   const dirty = useRef(false);
   const blocked = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -141,6 +183,19 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
     return queue.current;
   }
 
+  async function updateLinks() {
+    const old = linked.current;
+    const now = saved.current;
+    linked.current = now?.title;
+    if (!now || !old || old === now.title) return;
+    try {
+      await api.renameLinks(project, now.id, old);
+      onLinksChanged();
+    } catch (error) {
+      onError(errorText(error));
+    }
+  }
+
   async function finish() {
     // an untouched template is not worth a note
     if (!saved.current && !dirty.current) return null;
@@ -150,6 +205,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
       dirty.current = true;
     }
     await flush();
+    await updateLinks();
     return saved.current;
   }
 
@@ -160,6 +216,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
     if (!onDisk || !saved.current || dirty.current) return;
     if (changedAt(onDisk) <= changedAt(saved.current)) return;
     saved.current = onDisk;
+    linked.current = onDisk.title;
     show(draftOf(onDisk));
     onSaved(onDisk);
   }, [onDisk]);
@@ -269,7 +326,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             variant={writing ? 'primary' : 'secondary'}
             size="small"
             leadingIcon={writing ? RiCheckLine : RiPencilLine}
-            className="shrink-0"
+            className={cx('shrink-0', !writing && quiet)}
             onClick={edit}
           >
             {writing ? 'Done' : 'Edit'}
@@ -280,6 +337,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             variant="secondary"
             size="small"
             iconOnly
+            className={quiet}
             leadingIcon={draft.pinned ? RiPushpinFill : RiPushpinLine}
             aria-label="Pin to the top"
             aria-pressed={draft.pinned}
@@ -292,7 +350,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             variant="secondary"
             size="small"
             leadingIcon={RiSendPlaneLine}
-            className="shrink-0"
+            className={cx('shrink-0', quiet)}
             aria-label="Send to AI"
             disabled={empty}
             onClick={send}
@@ -305,6 +363,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             variant="secondary"
             size="small"
             iconOnly
+            className={quiet}
             leadingIcon={RiMoreLine}
             aria-label="More actions"
             disabled={!note}
@@ -331,6 +390,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
         <div className="@container mt-3 mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
           <StatusPicker value={draft.status} onChange={(status) => change({ status })} />
           <PlanPicker value={draft} onChange={change} />
+          {research && <FindingPicker value={draft} onChange={change} />}
           {aiEdits && note && note.author !== 'me' && <Chip variant="caption">From {note.author}</Chip>}
         </div>
         {conflict && (
@@ -370,6 +430,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
               className="min-h-[40vh]"
               autoFocus={!note && !template}
               label="Note text"
+              noteId={note?.id}
               placeholder="Start writing, or paste a request, code or log"
               value={draft.body}
               onChange={(body) => change({ body })}
@@ -391,6 +452,7 @@ export function Editor({ ref, project, note, template, onDisk, menu, onSaved, on
             )}
           </div>
         )}
+        {note && !writing && <LinkedFrom note={note} />}
         {wordCount && !empty && <WordCount text={draft.body} />}
       </Page>
       {sketch && <SketchDialog id={sketch.id} onSaved={saveSketch} onClose={() => setSketch(null)} onError={onError} />}

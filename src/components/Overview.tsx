@@ -7,6 +7,8 @@ import { Choice } from './Choice';
 import { ListRow } from './ListRow';
 import { Page } from './Page';
 import { dueText } from '../lib/dates';
+import { isUnanswered } from '../lib/findings';
+import { useSettings } from '../lib/settings';
 import { DueBadge } from './PlanPicker';
 import { StatusIcon } from './StatusPicker';
 
@@ -45,11 +47,15 @@ export function Overview({ project, notes, onOpen, onNew, onAccess, onSendAll }:
   const due = notes
     .filter((note) => note.due && note.plan !== 'done' && dueText(note.due).days <= 7)
     .sort((a, b) => a.due.localeCompare(b.due));
+  const { research } = useSettings();
+  const unanswered = notes.filter((note) => research && isUnanswered(note) && !due.includes(note));
+  const shown = [...due, ...unanswered];
   const marked = [
     { title: 'Due soon', notes: due },
+    { title: 'No answer to your report yet', notes: unanswered },
     ...marks.map(({ status, title }) => ({
       title,
-      notes: notes.filter((note) => note.status === status && !due.includes(note)).reverse(),
+      notes: notes.filter((note) => note.status === status && !shown.includes(note)).reverse(),
     })),
   ].filter((mark) => mark.notes.length > 0);
 

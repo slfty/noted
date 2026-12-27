@@ -1,6 +1,8 @@
-import { useRef, useState } from 'react';
-import { type LayoutChangedMeta, usePanelRef } from 'react-resizable-panels';
+import { useEffect, useRef, useState } from 'react';
+import { type LayoutChangedMeta, type PanelSize, usePanelRef } from 'react-resizable-panels';
 
+/** Icons with some space around them. */
+const iconsOnly = 76;
 const normal = { projects: 220, notes: 300, hidden: false };
 
 function load(): typeof normal {
@@ -12,11 +14,18 @@ function load(): typeof normal {
 }
 
 /** Remembers how wide the columns are, in pixels, so a different window size does not change them. */
-export function useColumns() {
+export function useColumns(foldsToIcons: boolean) {
   const [start] = useState(load);
   const saved = useRef(start);
   const projects = usePanelRef();
   const notes = usePanelRef();
+  const hiddenSize = foldsToIcons ? iconsOnly : 0;
+  const [narrow, setNarrow] = useState(start.hidden);
+
+  // a folded sidebar has another width in the other style
+  useEffect(() => {
+    if (saved.current.hidden) projects.current?.collapse();
+  }, [foldsToIcons]);
 
   function save(change: Partial<typeof normal>) {
     saved.current = { ...saved.current, ...change };
@@ -60,7 +69,13 @@ export function useColumns() {
   }
 
   return {
-    projects: { panelRef: projects, defaultSize: start.hidden ? 0 : start.projects },
+    projects: {
+      panelRef: projects,
+      defaultSize: start.hidden ? hiddenSize : start.projects,
+      collapsedSize: hiddenSize,
+      onResize: ({ inPixels }: PanelSize) => setNarrow(inPixels <= iconsOnly),
+    },
+    folded: foldsToIcons && narrow,
     notes: { panelRef: notes, defaultSize: start.notes },
     onLayoutChanged,
     showProjects,

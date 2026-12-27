@@ -3,6 +3,11 @@ export type Status = 'none' | 'next' | 'worked' | 'dead-end';
 
 export type Plan = 'none' | 'todo' | 'doing' | 'done';
 
+export type Severity = '' | 'critical' | 'high' | 'medium' | 'low';
+
+/** What happened to the report of a vulnerability. Empty means not reported. */
+export type Report = '' | 'reported' | 'confirmed' | 'fixed' | 'declined' | 'duplicate';
+
 export interface Note {
   project: string;
   id: string;
@@ -17,6 +22,17 @@ export interface Note {
   plan: Plan;
   /** A day like 2026-12-31, or empty. */
   due: string;
+  /** The kind of vulnerability, like XSS, or empty. */
+  weakness: string;
+  severity: Severity;
+  report: Report;
+  /** Web address of the report, or empty. */
+  report_link: string;
+  /** The day it was sent, or empty. */
+  reported: string;
+  bounty: string;
+  /** The day to ask again when nobody answered, or empty. */
+  remind: string;
   created: string;
   updated: string;
   body: string;
@@ -66,6 +82,7 @@ export interface Setup {
   /** The program that AI apps start. */
   program: string;
   folder: string;
+  version: string;
   shortcut: string | null;
 }
 
@@ -92,6 +109,40 @@ export const projectColors: Record<ProjectColor, string> = {
   blue: 'Blue',
   violet: 'Violet',
   pink: 'Pink',
+};
+
+export const weaknesses = [
+  'XSS',
+  'CSRF',
+  'SSRF',
+  'IDOR',
+  'Broken access control',
+  'Account takeover',
+  'Login bypass',
+  'SQL injection',
+  'Code execution',
+  'Path traversal',
+  'Open redirect',
+  'Information leak',
+  'Race condition',
+  'Business logic',
+];
+
+/** The worst first. */
+export const severityLabels: Record<Exclude<Severity, ''>, string> = {
+  critical: 'Critical',
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+};
+
+export const reportLabels: Record<Report, string> = {
+  '': 'Not reported',
+  reported: 'Reported',
+  confirmed: 'Confirmed',
+  fixed: 'Fixed',
+  declined: 'Declined',
+  duplicate: 'Duplicate',
 };
 
 export const planLabels: Record<Plan, string> = {

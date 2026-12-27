@@ -1,5 +1,6 @@
 import {
   RiAddLine,
+  RiBugLine,
   RiDeleteBinLine,
   RiForbidLine,
   RiLinksLine,
@@ -9,6 +10,7 @@ import {
   RiSearchLine,
   RiSettings3Line,
   RiShareLine,
+  RiSideBarFill,
 } from '@remixicon/react';
 import { type FormEvent, useState } from 'react';
 import { Chip } from '@/components/base/badges/chip';
@@ -36,6 +38,14 @@ interface Props {
   onColor: (id: string, color: ProjectColor) => void;
   onAccess: (id: string, access: Access) => void;
   onTrash: (project: Project) => void;
+  /** The findings of all projects are open. */
+  findings: boolean;
+  /** Missing when security research is off. */
+  onFindings?: () => void;
+  floating: boolean;
+  /** Only icons fit. */
+  folded: boolean;
+  onToggle: () => void;
   onSetup: () => void;
   onSettings: () => void;
   onOpenTrash: () => void;
@@ -53,6 +63,11 @@ export function ProjectSidebar({
   onColor,
   onAccess,
   onTrash,
+  findings,
+  onFindings,
+  floating,
+  folded,
+  onToggle,
   onSetup,
   onSettings,
   onOpenTrash,
@@ -61,8 +76,15 @@ export function ProjectSidebar({
   const { aiEdits } = useSettings();
   const toReview = (project: Project) => project.pending + (aiEdits ? project.changed : 0);
 
+  const label = (text: string) => folded && text;
+
+  function rename(id: string) {
+    if (folded) onToggle();
+    setRenaming(id);
+  }
+
   const menu = (project: Project): MenuEntry[] => [
-    { label: 'Rename', icon: RiPencilLine, run: () => setRenaming(project.id) },
+    { label: 'Rename', icon: RiPencilLine, run: () => rename(project.id) },
     {
       label: 'Color',
       icon: RiPaletteLine,
@@ -87,24 +109,67 @@ export function ProjectSidebar({
   ];
 
   return (
-    <nav className="flex h-full flex-col bg-background-secondary-default" aria-label="Projects">
-      <div className="flex h-14 shrink-0 items-center gap-2 px-4 text-body-semibold" data-tauri-drag-region>
-        <img src={logo} alt="" className="size-5" />
-        Noted
+    <nav
+      className={cx(
+        'flex h-full flex-col bg-background-secondary-default',
+        floating && 'overflow-hidden rounded-3xl border border-border-button-white p-[3px] shadow-sidebar',
+      )}
+      aria-label="Projects"
+    >
+      <div
+        className={cx('flex shrink-0 items-center gap-2 text-body-semibold', folded ? 'justify-center py-3' : 'h-14 px-4')}
+        data-tauri-drag-region
+      >
+        {!folded && (
+          <>
+            <img src={logo} alt="" className="size-5" />
+            Noted
+          </>
+        )}
+        {floating && (
+          <Button
+            variant="ghost"
+            size="small"
+            iconOnly
+            leadingIcon={RiSideBarFill}
+            className={cx(!folded && '-mr-2 ml-auto')}
+            aria-label={folded ? 'Unfold the sidebar' : 'Fold the sidebar'}
+            aria-expanded={!folded}
+            title={`${folded ? 'Unfold' : 'Fold'} the sidebar (Ctrl+Shift+B)`}
+            onClick={onToggle}
+          />
+        )}
       </div>
-      <div className="px-2 pb-4">
-        <Button
-          variant="secondary"
-          leadingIcon={RiSearchLine}
-          className="w-full justify-start text-text-secondary *:last:flex-1"
-          title="Search and commands (Ctrl+K)"
-          onClick={onSearch}
-        >
-          Search <Kbd className="ml-auto px-1.5">Ctrl K</Kbd>
-        </Button>
+      <div className="grid gap-2 px-2 pb-4">
+        {floating ? (
+          <NavRow
+            icon={RiSearchLine}
+            folded={label('Search')}
+            className="rounded-full bg-background-tertiary-default"
+            title="Search and commands (Ctrl+K)"
+            onClick={onSearch}
+          >
+            Search <Kbd className="ml-auto px-1.5">Ctrl K</Kbd>
+          </NavRow>
+        ) : (
+          <Button
+            variant="secondary"
+            leadingIcon={RiSearchLine}
+            className="w-full justify-start text-text-secondary *:last:flex-1"
+            title="Search and commands (Ctrl+K)"
+            onClick={onSearch}
+          >
+            Search <Kbd className="ml-auto px-1.5">Ctrl K</Kbd>
+          </Button>
+        )}
+        {onFindings && projects.length > 0 && (
+          <NavRow icon={RiBugLine} selected={findings} folded={label('Findings')} onClick={onFindings}>
+            Findings
+          </NavRow>
+        )}
       </div>
       <Scroll className="px-2" surface="from-background-secondary-default">
-        <h2 className="px-2 pb-1.5 text-body-2-medium text-text-tertiary">Projects</h2>
+        {!folded && <h2 className="px-2 pb-1.5 text-body-2-medium text-text-tertiary">Projects</h2>}
         <ul className="grid grid-cols-1 gap-1">
           {projects.map((project) => (
             <li key={project.id} className="group/project relative">
@@ -119,15 +184,16 @@ export function ProjectSidebar({
                   <RightClickMenu entries={menu(project)}>
                     <NavRow
                       icon={folderIcons[project.color]}
-                      selected={project.id === current}
+                      selected={project.id === current && !findings}
+                      folded={label(project.name)}
                       className="pr-9"
                       onClick={() => onOpen(project.id)}
-                      onDoubleClick={() => setRenaming(project.id)}
+                      onDoubleClick={() => rename(project.id)}
                     >
                       <span className="truncate">{project.name}</span>
                     </NavRow>
                   </RightClickMenu>
-                  {toReview(project) > 0 && (
+                  {!folded && toReview(project) > 0 && (
                     <Chip
                       variant="caption"
                       className="pointer-events-none absolute top-1.5 right-1.5 min-w-6 group-focus-within/project:opacity-0 group-hover/project:opacity-0"
@@ -136,19 +202,23 @@ export function ProjectSidebar({
                       {toReview(project)}
                     </Chip>
                   )}
-                  <ButtonMenu entries={menu(project)}>
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      iconOnly
-                      leadingIcon={RiMoreLine}
-                      className={cx(
-                        'absolute top-1.5 right-1.5 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100',
-                        project.id === current && 'text-on-accent hover:bg-on-accent/20 active:bg-on-accent/30',
-                      )}
-                      aria-label={`Actions for ${project.name}`}
-                    />
-                  </ButtonMenu>
+                  {!folded && (
+                    <ButtonMenu entries={menu(project)}>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        iconOnly
+                        leadingIcon={RiMoreLine}
+                        className={cx(
+                          'absolute top-1.5 right-1.5 opacity-0 group-hover/project:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100',
+                          project.id === current &&
+                            !findings &&
+                            'text-on-accent hover:bg-on-accent/20 active:bg-on-accent/30',
+                        )}
+                        aria-label={`Actions for ${project.name}`}
+                      />
+                    </ButtonMenu>
+                  )}
                 </>
               )}
             </li>
@@ -157,7 +227,7 @@ export function ProjectSidebar({
             {creating ? (
               <NameField onSave={onCreate} onClose={() => onCreating(false)} />
             ) : (
-              <NavRow icon={RiAddLine} onClick={() => onCreating(true)}>
+              <NavRow icon={RiAddLine} folded={label('New project')} onClick={() => onCreating(true)}>
                 New project
               </NavRow>
             )}
@@ -165,13 +235,13 @@ export function ProjectSidebar({
         </ul>
       </Scroll>
       <div className="grid shrink-0 gap-1 p-2">
-        <NavRow icon={RiLinksLine} onClick={onSetup}>
+        <NavRow icon={RiLinksLine} folded={label('Connect AI')} onClick={onSetup}>
           Connect AI
         </NavRow>
-        <NavRow icon={RiDeleteBinLine} onClick={onOpenTrash}>
+        <NavRow icon={RiDeleteBinLine} folded={label('Trash')} onClick={onOpenTrash}>
           Trash
         </NavRow>
-        <NavRow icon={RiSettings3Line} onClick={onSettings}>
+        <NavRow icon={RiSettings3Line} folded={label('Settings')} onClick={onSettings}>
           Settings
         </NavRow>
       </div>

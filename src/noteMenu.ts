@@ -21,7 +21,8 @@ import { type Note, type Plan, planLabels, type Project, type Status, statusLabe
 export interface NoteActions {
   change: (note: Note, part: Partial<Draft>) => void;
   send: (note: Note) => void;
-  report: (note: Note) => void;
+  /** Missing when security research is off. */
+  report?: (note: Note) => void;
   copy: (note: Note) => void;
   saveTemplate: (note: Note) => void;
   duplicate: (note: Note) => void;
@@ -45,6 +46,7 @@ export function noteMenu(note: Note, projects: Project[], act: NoteActions): Men
     icon: RiFolderTransferLine,
     items: others.map((project) => ({ label: project.name, run: () => act.move([note], project) })),
   };
+  const { report } = act;
   return [
     {
       label: note.pinned ? 'Unpin' : 'Pin to the top',
@@ -71,7 +73,7 @@ export function noteMenu(note: Note, projects: Project[], act: NoteActions): Men
     },
     'line',
     { label: 'Send to AI', icon: RiSendPlaneLine, run: () => act.send(note) },
-    { label: 'Write a bug report', icon: RiBugLine, run: () => act.report(note) },
+    ...(report ? [{ label: 'Write a bug report', icon: RiBugLine, run: () => report(note) }] : []),
     { label: 'Copy as Markdown', icon: RiFileCopyLine, run: () => act.copy(note) },
     { label: 'Duplicate', icon: RiFileCopy2Line, run: () => act.duplicate(note) },
     { label: 'Save as template', icon: RiFileList3Line, run: () => act.saveTemplate(note) },

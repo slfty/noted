@@ -13,8 +13,23 @@ interface Props {
   onClose: () => void;
 }
 
-const facts = ({ title, status, plan, due, pinned }: Note) =>
-  [`Title: ${title}`, `Status: ${status}`, `Plan: ${plan}`, `Due: ${due || 'none'}`, `Pinned: ${pinned}`].join('\n');
+const facts = (note: Note) =>
+  [
+    ['Title', note.title],
+    ['Status', note.status],
+    ['Plan', note.plan],
+    ['Due', note.due],
+    ['Vulnerability', note.weakness],
+    ['Severity', note.severity],
+    ['Report', note.report],
+    ['Report link', note.report_link],
+    ['Reported on', note.reported],
+    ['Bounty', note.bounty],
+    ['Reminder', note.remind],
+    ['Pinned', note.pinned],
+  ]
+    .map(([name, value]) => `${name}: ${value || 'none'}`)
+    .join('\n');
 
 /** What an AI changed in a note since the person last looked. */
 export function ChangesDialog({ note, onSettle, onClose }: Props) {

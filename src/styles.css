@@ -62,6 +62,11 @@
   --color-button-ghost-disabled-foreground: light-dark(#c4c4c4, #4a4a4a);
 }
 
+/* the check mark is white in BoardUI, which disappears on a white box */
+label [stroke='white'] {
+  stroke: var(--on-accent);
+}
+
 /* the second color is for the filled row of the open project */
 [data-color] {
   --project: light-dark(var(--day), var(--night));

@@ -14,6 +14,8 @@ export interface Api {
   earlier(project: string, id: string): Promise<Note>;
   /** Keeps what an AI changed, or goes back to the earlier note. */
   settle(project: string, id: string, keep: boolean): Promise<Note>;
+  /** Changes links to a note in the other notes, after it got a new title. */
+  renameLinks(project: string, id: string, old: string): Promise<void>;
   setColor(project: string, color: ProjectColor): Promise<void>;
   notes(project: string): Promise<Note[]>;
   save(note: NoteDraft): Promise<Note>;
@@ -48,6 +50,11 @@ export interface Api {
   setBackground(enabled: boolean): Promise<void>;
   startsWithWindows(): Promise<boolean>;
   setStartWithWindows(enabled: boolean): Promise<void>;
+  /** Returns the newer version, if there is one. */
+  checkUpdate(): Promise<string | null>;
+  downloadUpdate(): Promise<void>;
+  /** Closes the app, updates it and opens it again. */
+  installUpdate(): Promise<void>;
   onChange(callback: () => void): () => void;
 }
 
@@ -58,6 +65,7 @@ const desktop: Api = {
   setAccess: (project, access) => invoke('set_access', { project, access }),
   earlier: (project, id) => invoke('earlier_note', { project, id }),
   settle: (project, id, keep) => invoke('settle_note', { project, id, keep }),
+  renameLinks: (project, id, old) => invoke('rename_links', { project, id, old }),
   setColor: (project, color) => invoke('set_color', { project, color }),
   notes: (project) => invoke('list_notes', { project }),
   save: (note) => invoke('save_note', { note }),
@@ -88,6 +96,9 @@ const desktop: Api = {
   setBackground: (enabled) => invoke('set_background', { enabled }),
   startsWithWindows: () => invoke('starts_with_windows'),
   setStartWithWindows: (enabled) => invoke('set_start_with_windows', { enabled }),
+  checkUpdate: () => invoke('check_update'),
+  downloadUpdate: () => invoke('download_update'),
+  installUpdate: () => invoke('install_update'),
   onChange: (callback) => subscribe('vault-changed', callback),
 };
 

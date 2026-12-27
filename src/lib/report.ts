@@ -1,9 +1,10 @@
-import type { Note } from '../types';
+import { type Note, severityLabels } from '../types';
+import { withoutLinks } from './links';
 import { pictureName } from './pictures';
 import { sketchId } from './sketch';
 
 type Part = 'summary' | 'steps' | 'impact' | 'proof' | 'fix';
-type Source = Pick<Note, 'title' | 'body' | 'kind' | 'status'>;
+type Source = Pick<Note, 'title' | 'body' | 'kind' | 'status'> & Partial<Pick<Note, 'weakness' | 'severity'>>;
 
 const names: Record<Part, RegExp> = {
   summary: /^(summary|description|overview)$/i,
@@ -72,7 +73,8 @@ function read(note: Source) {
       if (open && level <= open.level) open = null;
     }
     // the report has its own headings
-    const text = heading ? `**${heading[2]}**` : block;
+    const plain = heading ? `**${heading[2]}**` : block;
+    const text = /^\s*(`{3}|~{3})/.test(plain) ? plain : withoutLinks(plain);
     if (open) parts[open.part].push(text);
     else rest.push(text);
   }
@@ -141,11 +143,21 @@ export function buildReport(notes: Source[]) {
   const own = steps.length === 1 && main.text('steps') === steps[0].text;
   const proof = [join('proof'), ...logs, ...pictures].filter(Boolean).join('\n\n');
   const fix = join('fix');
+  const weakness = main.note.weakness || notes.find((note) => note.weakness)?.weakness;
+  const severity = main.note.severity || notes.find((note) => note.severity)?.severity;
+  const facts = [
+    `**Target:** ${target(notes) ?? `${missing} where the problem is.`}`,
+    weakness && `**Type:** ${weakness}`,
+    `**Severity:** ${severity ? severityLabels[severity] : `${missing} low, medium, high or critical.`}`,
+  ];
   const section = (title: string, text: string, hint: string) => `## ${title}\n\n${text || `${missing} ${hint}`}`;
 
   return [
     `# ${main.note.title}`,
-    `- **Target:** ${target(notes) ?? `${missing} where the problem is.`}\n- **Severity:** ${missing} low, medium, high or critical.`,
+    facts
+      .filter(Boolean)
+      .map((fact) => `- ${fact}`)
+      .join('\n'),
     section('Summary', summary, 'what is wrong, in one or two sentences.'),
     section('Steps to reproduce', own ? steps[0].text : numbered(steps), 'every step, starting from a new account.'),
     section('Impact', join('impact'), 'what an attacker can do with this, and to whom.'),

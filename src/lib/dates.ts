@@ -32,9 +32,12 @@ export function longDate(iso: string) {
   return `${date.toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}, ${clock(date)}`;
 }
 
+/** A day like 2026-12-31 in a short form. */
+export const dayText = (day: string) => shortDay(new Date(`${day}T00:00`));
+
 /** How far away a due day is. */
 export function dueText(day: string) {
   const days = -daysAgo(new Date(`${day}T00:00`));
   const names: Record<number, string> = { [-1]: 'Yesterday', 0: 'Today', 1: 'Tomorrow' };
-  return { text: names[days] ?? shortDay(new Date(`${day}T00:00`)), late: days < 0, days };
+  return { text: names[days] ?? dayText(day), late: days < 0, days };
 }

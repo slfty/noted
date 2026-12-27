@@ -78,8 +78,9 @@ const builtIn: Template[] = [
   },
 ];
 
-/** A saved template replaces the built-in one with the same name. */
-export function allTemplates(saved: Template[]) {
+/** A saved template replaces the built-in one with the same name. The built-in ones are for security research. */
+export function allTemplates(saved: Template[], research = true) {
+  if (!research) return saved;
   const names = saved.map((template) => template.name.toLowerCase());
   return [...builtIn.filter((template) => !names.includes(template.name.toLowerCase())), ...saved];
 }

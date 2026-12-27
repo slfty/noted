@@ -37,6 +37,7 @@ interface Props {
   tab: SettingsTab;
   onClose: () => void;
   onResetColumns: () => void;
+  onUpdate: () => Promise<void>;
   onError: (message: string) => void;
 }
 
@@ -79,6 +80,7 @@ const shortcuts: { title: string; keys: [string, string][] }[] = [
       ['Code', 'Ctrl E'],
       ['Code block', 'Ctrl Shift E'],
       ['Link', 'Ctrl Shift K'],
+      ['Link to another note', '[['],
       ['Numbered list', 'Ctrl Shift 7'],
       ['Bullet list', 'Ctrl Shift 8'],
       ['Checklist', 'Ctrl Shift 9'],
@@ -152,14 +154,17 @@ function ShortcutButton({ value, onChange }: { value: string; onChange: (value: 
   );
 }
 
-export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }: Props) {
+export function SettingsDialog({ tab: start, onClose, onResetColumns, onUpdate, onError }: Props) {
   const settings = useSettings();
   const [tab, setTab] = useState(start);
   const [startup, setStartup] = useState(false);
+  const [version, setVersion] = useState('');
+  const [looking, setLooking] = useState(false);
   const report = (error: unknown) => onError(errorText(error));
 
   useEffect(() => {
     api.startsWithWindows().then(setStartup, () => {});
+    api.setup().then((setup) => setVersion(setup.version), () => {});
   }, []);
 
   async function changeStartup(enabled: boolean) {
@@ -169,6 +174,12 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }:
     } catch (error) {
       report(error);
     }
+  }
+
+  async function lookForUpdate() {
+    setLooking(true);
+    await onUpdate();
+    setLooking(false);
   }
 
   async function changeShortcut(shortcut: string) {
@@ -189,13 +200,13 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }:
     }
   }
 
-  const toggle = (key: 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits', label: string) => (
-    <Switch aria-label={label} isSelected={settings[key]} onChange={(on) => changeSettings({ [key]: on })} />
+  const toggle = (key: 'research' | 'formatBar' | 'smartPaste' | 'spelling' | 'wordCount' | 'aiEdits' | 'updates', label: string) => (
+    <Switch aria-label={label} isSelected={!!settings[key]} onChange={(on) => changeSettings({ [key]: on })} />
   );
 
   function resetLook() {
-    const { theme, accent, font, textSize, pageWidth }: Settings = defaults;
-    changeSettings({ theme, accent, font, textSize, pageWidth });
+    const { theme, accent, sidebar, font, textSize, pageWidth }: Settings = defaults;
+    changeSettings({ theme, accent, sidebar, font, textSize, pageWidth });
     onResetColumns();
   }
 
@@ -213,6 +224,12 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }:
         <Scroll key={tab} className="pt-2 pr-4 pb-4 pl-2">
           {tab === 'general' && (
             <SettingsCard className="*:border-b-0">
+              <SettingsRow
+                label="Security research"
+                description="Track vulnerabilities, write bug reports and import requests."
+              >
+                {toggle('research', 'Security research')}
+              </SettingsRow>
               <SettingsRow label="Start with Windows" description="Open Noted when you sign in.">
                 <Switch aria-label="Start with Windows" isSelected={startup} onChange={changeStartup} />
               </SettingsRow>
@@ -235,6 +252,14 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }:
               <SettingsRow label="Show AI edits" description="Point out which notes an AI wrote or changed.">
                 {toggle('aiEdits', 'Show AI edits')}
               </SettingsRow>
+              <SettingsRow label="Look for updates" description="Asks GitHub now and then. You decide when to install.">
+                {toggle('updates', 'Look for updates')}
+              </SettingsRow>
+              <SettingsRow label="Version" description={version && `You have Noted ${version}.`}>
+                <Button variant="secondary" size="small" disabled={looking} onClick={lookForUpdate}>
+                  Check now
+                </Button>
+              </SettingsRow>
               <SettingsRow label="Notes folder" description="Your notes are Markdown files on this computer.">
                 <Button variant="secondary" size="small" onClick={() => api.openFolder().catch(report)}>
                   Open folder
@@ -255,6 +280,14 @@ export function SettingsDialog({ tab: start, onClose, onResetColumns, onError }:
               </SettingsRow>
               <SettingsRow label="Color" description="For buttons, switches, links and the open project.">
                 <ColorChoice value={settings.accent} onChange={(accent) => changeSettings({ accent })} />
+              </SettingsRow>
+              <SettingsRow label="Sidebar" description="The floating one folds to icons instead of hiding.">
+                <Choice
+                  label="Sidebar"
+                  value={settings.sidebar}
+                  options={{ simple: 'Simple', floating: 'Floating' }}
+                  onChange={(sidebar) => changeSettings({ sidebar })}
+                />
               </SettingsRow>
               <SettingsRow label="Note font">
                 <Choice

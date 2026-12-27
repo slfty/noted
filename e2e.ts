@@ -298,6 +298,164 @@ try {
   await shows('[aria-label="Notes"]', 'Pinned');
   check('notes can be pinned', true);
 
+  const chip = async (from: string, to: string) => {
+    await clickText('main button', from);
+    await until(() => run(`!!document.querySelector('[role=option]')`), `the list of ${from}`);
+    await clickText('[role=option]', to);
+  };
+  const button = (selector: string, text: string) =>
+    run(`[...document.querySelectorAll('${selector}')].some((el) => el.textContent.includes('${text}'))`);
+  const research = () => run(`JSON.parse(localStorage.getItem('settings') ?? '{}').research`);
+  const switchResearch = async (on: boolean) => {
+    await press(',');
+    await until(() => run(`!!document.querySelector('input[aria-label="Security research"]')`), 'the settings');
+    await click('input[aria-label="Security research"]');
+    await until(async () => (await research()) === on, 'the research setting');
+    await click('[role=dialog] [aria-label="Close"]');
+    await until(async () => !(await run(`!!document.querySelector('[role=dialog]')`)), 'closing the settings');
+  };
+  const extras = async () => [
+    await button('main button', 'Vulnerability'),
+    await button('[aria-label="Projects"] button', 'Findings'),
+    await run(`!!document.querySelector('[aria-label="New note from a template"]')`),
+  ];
+  const atFirst = [await research(), ...(await extras())];
+  await switchResearch(true);
+  await shows('main button', 'Vulnerability');
+  const after = await extras();
+  check(
+    'security research is off at first and can be turned on',
+    atFirst.every((on: unknown) => on === false) && after.every((on: unknown) => on === true),
+    { atFirst, after },
+  );
+  await chip('Vulnerability', 'IDOR');
+  await until(async () => outside().includes('weakness: "IDOR"'), 'the type');
+  await shows('main button', 'Not reported');
+  await until(async () => !(await run(`!!document.querySelector('[role=option]')`)), 'closing the list');
+  await chip('Not reported', 'Reported');
+  await until(async () => outside().includes('report: reported'), 'the report');
+  await shows(row, 'IDOR, reported');
+  const listed = await tool('list_notes', { project: project.id });
+  check('findings have a type and a report state', listed.includes('vulnerability: IDOR, report: reported'), listed);
+
+  await chip('Severity', 'High');
+  await until(async () => outside().includes('severity: high'), 'the severity');
+  await until(async () => !(await run(`!!document.querySelector('[role=option]')`)), 'closing the list');
+  const days = /reported: (\S+)\nremind: (\S+)/.exec(outside());
+  await run(`[...document.querySelectorAll('main button')].find((el) => el.textContent.startsWith('Sent ')).click()`);
+  const fill = (index: number, text: string) =>
+    run(`(() => {
+      const input = document.querySelectorAll('[role=dialog] form input[type=text]')[${index}];
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)});
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  await until(() => run(`document.querySelectorAll('[role=dialog] form input[type=text]').length === 2`), 'the details');
+  await fill(0, 'bugs.test/42');
+  await fill(1, '500 EUR');
+  await clickText('[role=dialog] button', 'Save');
+  await until(async () => outside().includes('report_link: "https://bugs.test/42"'), 'the link');
+  check(
+    'a report keeps its link, days and bounty',
+    !!days && days[1] < days[2] && outside().includes('bounty: "500 EUR"'),
+    outside(),
+  );
+
+  await tool('update_note', { project: project.id, note: 'outside', remind: '2026-01-01' });
+  await clickText('[aria-label="Projects"] button', 'Findings');
+  await shows('main li', 'No answer yet');
+  await shows('main li', '500 EUR');
+  await chip('Any report', 'Not reported');
+  await shows('main', 'No findings match');
+  await clickText('main button', 'Show all');
+  await shows('main li', 'IDOR');
+  await run(`document.querySelector('main li button').click()`);
+  await until(() => run(`document.querySelector('textarea[aria-label="Title"]')?.value === 'outside'`), 'the finding');
+  check('all findings are in one list that can be filtered', true);
+  const untouched = outside();
+  await switchResearch(false);
+  await until(async () => !(await extras()).some(Boolean), 'hiding the findings');
+  const listedAnyway = await button(row, 'IDOR');
+  await run(`localStorage.setItem('settings', '{}'); location.reload()`).catch(() => {});
+  await until(async () => (await research()) === true, 'finding the findings');
+  await shows(row, 'IDOR');
+  check('turning it off only hides findings, and existing ones turn it on', !listedAnyway && outside() === untouched, outside());
+  await openRow('outside');
+  await until(() => run(`document.querySelector('textarea[aria-label="Title"]')?.value === 'outside'`), 'the finding');
+  await clickText('main button', 'See changes');
+  await until(() => run(`!!document.querySelector('[role=dialog] pre')`), 'the changes');
+  await clickText('[role=dialog] button', 'Keep');
+  await until(async () => !(await run(`!!document.querySelector('[role=dialog]')`)), 'closing the changes');
+
+  const linking = await call('save_note', {
+    note: { project: project.id, title: 'Has a link', body: 'See [[invite CHECK password hunter2]].', kind: 'note', status: 'none' },
+  });
+  await shows(row, 'Has a link');
+  await openRow('Has a link');
+  await clickText('main .markdown a', 'Invite check password=hunter2');
+  await shows('main section', 'Has a link');
+  await clickText('main button', 'Edit');
+  await run(`(() => {
+    const title = document.querySelector('textarea[aria-label="Title"]');
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(title, 'Invite check');
+    title.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await clickText('main button', 'Done');
+  await until(
+    async () => readFileSync(join(notesFolder, `${linking.id}.md`), 'utf8').includes('See [[Invite check]].'),
+    'the new title in the link',
+  );
+  check('notes link to each other, also after a new title', true);
+
+  await openRow('Has a link');
+  await until(() => run(`document.querySelector('textarea[aria-label="Title"]').value === 'Has a link'`), 'the note');
+  await clickText('main button', 'Edit');
+  await until(() => run(`document.activeElement?.getAttribute('aria-label') === 'Note text'`), 'the text field');
+  await run(`(() => {
+    const area = document.activeElement;
+    area.setSelectionRange(area.value.length, area.value.length);
+    document.execCommand('insertText', false, ' And [[outs');
+  })()`);
+  await shows('[role=listbox] [role=option]', 'outside');
+  await run(`document.activeElement.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+  await until(async () => has('And [[outside]]')(), 'the picked link');
+  check('typing [[ suggests notes', true);
+
+  const burp = `<?xml version="1.0"?>
+    <!DOCTYPE items [<!ELEMENT items (item*)>]>
+    <items burpVersion="2026.1"><item><time>now</time><url><![CDATA[https://app.test/api/teams?id=7]]></url>
+    <host ip="127.0.0.1">app.test</host><method><![CDATA[PUT]]></method><status>204</status>
+    <request base64="true"><![CDATA[${btoa('PUT /api/teams?id=7 HTTP/2\r\nHost: app.test\r\n\r\n{"role":"owner"}')}]]></request>
+    <response base64="true"><![CDATA[${btoa('HTTP/2 204 No Content\r\nServer: x\r\n\r\n')}]]></response>
+    <comment>Try as viewer</comment></item></items>`;
+  const importFile = (name: string, text: string) =>
+    run(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File([${JSON.stringify(text)}], ${JSON.stringify(name)}));
+      const input = document.querySelector('input[aria-label="File with requests"]');
+      input.files = data.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`);
+  await importFile('wrong.xml', '<a/>');
+  await shows('body', 'This is not a HAR file');
+  await importFile('burp.xml', burp);
+  await until(() => run(`!!document.querySelector('[role=dialog] [aria-label="Requests"] input')`), 'the requests');
+  await click('[role=dialog] [aria-label="Requests"] input');
+  await shows('[role=dialog] button', 'Import 1 request');
+  await clickText('[role=dialog] button', 'Import 1 request');
+  await shows(row, 'PUT /api/teams');
+  const imported = files()
+    .map((name) => readFileSync(join(notesFolder, name), 'utf8').replaceAll('\r', ''))
+    .find((text) => text.includes('title: "PUT /api/teams"'));
+  check(
+    'requests from burp become notes',
+    !!imported?.includes('```http\nPUT /api/teams?id=7 HTTP/2\nHost: app.test\n\n{"role":"owner"}\n```\n\nTry as viewer') &&
+      imported.includes('HTTP/2 204 No Content'),
+    imported,
+  );
+  await openRow('outside');
+  await until(() => run(`document.querySelector('textarea[aria-label="Title"]').value === 'outside'`), 'the note');
+
   await run(`document.querySelector('.markdown, main p').click()`);
   await click('main textarea[aria-label="Title"]');
   await Bun.sleep(200);
@@ -480,6 +638,8 @@ try {
   check('sizes can be reset', true);
 
   const setup = await call('setup_info');
+  const update = await call('check_update').catch(String);
+  check('a copy built from source does not update itself', String(update).includes('built from source'), update);
   check('setup knows the program', setup.program.toLowerCase().endsWith('noted.exe'), setup);
   console.log('    quick capture shortcut:', setup.shortcut ?? 'taken by another app');
 
@@ -554,6 +714,8 @@ try {
     'the color in the quick note window',
   );
   check('the color changes in both windows', true);
+  await pick('Sidebar', 'Floating');
+  await until(() => run(`!!document.querySelector('[aria-label="Fold the sidebar"]')`), 'the floating sidebar');
   await pick('Note font', 'Serif');
   await pick('Page width', 'Wide');
   await click('[role=dialog] [aria-label="Larger text"]');
@@ -568,7 +730,16 @@ try {
     'the look survives a restart',
     (await rule('--accent')) === '#7c3aed' && (await rule('--page-width')) === '64rem',
   );
+  await click('[aria-label="Fold the sidebar"]');
+  await until(async () => Math.abs((await projectsWidth()) - 76) < 2, 'the folded sidebar');
+  await run(`location.reload()`).catch(() => {});
+  await shows(row, 'outside');
+  await until(() => run(`!!document.querySelector('[aria-label="Unfold the sidebar"]')`), 'the folded sidebar again');
+  const icons = await run(`!!document.querySelector('[aria-label="Projects"] [aria-label="Test Target"]')`);
   await openTab('Appearance');
+  await pick('Sidebar', 'Simple');
+  await until(async () => (await projectsWidth()) < 2, 'the hidden sidebar');
+  check('the floating sidebar folds to icons', icons);
   await clickText('[role=dialog] button', 'Reset appearance');
   await until(async () => (await rule('--accent')) === '' && (await rule('--note-size')) === '15px', 'the reset');
   check('the look can be reset', (await stored('theme')) === 'system' && (await rule('--page-width')) === '48rem');

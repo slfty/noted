@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Noted",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "identifier": "de.heliumlabs.noted",
   "build": {
     "beforeDevCommand": "bun run dev",
@@ -22,5 +22,11 @@
     "active": true,
     "targets": ["nsis"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE4MEVFNjY4MTNBMEYwNzYKUldSMjhLQVRhT1lPR0ErdUw4bVV4N1dRMVRGUVpsQzdSa3poeWRWV0I5MWRlUDIxaCtMTWFqM1gK",
+      "endpoints": ["https://github.com/slfty/noted/releases/latest/download/latest.json"]
+    }
   }
 }

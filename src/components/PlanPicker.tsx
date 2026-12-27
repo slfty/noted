@@ -4,8 +4,10 @@ import { Chip } from '@/components/base/badges/chip';
 import { CloseButton } from '@/components/base/buttons/close-button';
 import { DatePicker } from '@/components/base/date-picker/date-picker';
 import { Select, SelectItem } from '@/components/base/select/select';
+import { cx } from '@/utils/cx';
 import { dueText } from '../lib/dates';
 import { type Note, type Plan, planLabels } from '../types';
+import { quiet } from './Toolbar';
 
 type Planned = Pick<Note, 'plan' | 'due'>;
 
@@ -15,6 +17,7 @@ export function PlanPicker({ value, onChange }: { value: Planned; onChange: (cha
     <div className="flex items-center gap-2">
       <Select
         className="*:h-9"
+        triggerClassName={quiet}
         aria-label="Plan"
         selectedKey={value.plan}
         onSelectionChange={(plan) => onChange(plan === 'none' ? { plan, due: '' } : { plan: plan as Plan })}
@@ -34,7 +37,7 @@ export function PlanPicker({ value, onChange }: { value: Planned; onChange: (cha
       {value.plan !== 'none' && (
         <DatePicker
           aria-label="Due day"
-          className="h-9 [&_svg]:size-4"
+          className={cx('h-9 [&_svg]:size-4', quiet)}
           value={value.due ? parseDate(value.due) : null}
           onChange={(day) => onChange({ due: day?.toString() ?? '' })}
         />
