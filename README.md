@@ -22,6 +22,8 @@ It's made for developers and security researchers. Your notes are plain Markdown
 
 **Plan and sketch.** Move notes between to do, doing and done, give them a due day, or draw a quick diagram.
 
+**Ask Puff.** The blue character in the corner finds what you already tried and warns you about dead ends. It only searches your notes on your computer. If you have Claude Code, you can let Puff use it with your own account. Then you can also tell Puff to create projects and to write, change, move or trash notes. You can turn both off in Settings.
+
 **Connect your notes.** Type `[[` to link to another note. Each note also shows which ones link to it.
 
 **Track what you found.** Turn on **Security research** in Settings for this and the next two. Give a note a type and a severity, and keep the link, day and bounty of your report. The findings page shows what still needs a report, across all projects. If nobody answers, Noted reminds you.
@@ -52,9 +54,12 @@ You decide for each project what an AI may do:
 | Read and suggest | They can read notes. You accept or discard what they add. |
 | Read and edit | They can also write, change, move and trash notes. |
 
+An AI can also create a new project when you ask for one. It can read and edit that project until you change the access.
+
 ## Good to know about privacy
 
 - What an AI reads goes to the company behind it.
+- Puff only uses Claude Code after you turn that on. Your question and notes from the open project then go to Anthropic, and Puff can look things up in your other shared projects. Private projects are never sent. Puff follows the access you set for each project. Claude Code only gets the tools of Noted, so it can't open other files or run commands for Puff.
 - Common keys, tokens, cookies and passwords are hidden before an AI sees them. This can miss unusual ones, and it doesn't hide names or email addresses.
 - Nothing is hidden inside pictures. AIs don't get to see them, but check them before you share a report.
 - Notes can contain text from websites that tries to trick an AI. Noted tells AIs not to follow it, but that's no guarantee.

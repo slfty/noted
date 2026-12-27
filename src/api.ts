@@ -3,7 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import { demo } from './demo';
-import type { Access, Handoff, Note, NoteDraft, Project, ProjectColor, Setup, Template, Trashed } from './types';
+import type { Access, Handoff, Note, NoteDraft, Project, ProjectColor, PuffReply, Setup, Template, Trashed } from './types';
 
 export interface Api {
   projects(): Promise<Project[]>;
@@ -42,6 +42,15 @@ export interface Api {
   exportReport(text: string): Promise<string>;
   openReport(name: string): Promise<void>;
   copy(text: string): Promise<void>;
+  /** Whether Claude Code is installed, so Puff can answer with it. */
+  puffReady(): Promise<boolean>;
+  /** Asks the user's own Claude Code. The ids are the closest notes. */
+  askPuff(
+    project: string,
+    question: string,
+    ids: string[],
+    earlier: { question: string; reply: string }[],
+  ): Promise<PuffReply>;
   setup(): Promise<Setup>;
   openFolder(): Promise<void>;
   /** Selects a file in Explorer without opening it. */
@@ -89,6 +98,8 @@ const desktop: Api = {
   exportReport: (text) => invoke('export_report', { text }),
   openReport: (name) => invoke('open_report', { name }),
   copy: (text) => invoke('copy_text', { text }),
+  puffReady: () => invoke('puff_ready'),
+  askPuff: (project, question, ids, earlier) => invoke('ask_puff', { project, question, ids, earlier }),
   setup: () => invoke('setup_info'),
   openFolder: () => invoke('open_folder'),
   showFile: (path) => invoke('show_file', { path }),

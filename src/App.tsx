@@ -43,6 +43,7 @@ import { type Draft, Editor, type EditorHandle } from './components/Editor';
 import { EmptyState } from './components/EmptyState';
 import { Findings, loadFindings } from './components/Findings';
 import { ImportDialog } from './components/ImportDialog';
+import { Mascot } from './components/Mascot';
 import { ButtonMenu, type MenuEntry } from './components/Menu';
 import { NoteList, type View } from './components/NoteList';
 import { Overview } from './components/Overview';
@@ -96,7 +97,7 @@ export function App() {
   const [view, setView] = useState<View>('overview');
   const [creating, setCreating] = useState(false);
   const [importing, setImporting] = useState<SavedRequest[] | null>(null);
-  const { sidebar, research } = useSettings();
+  const { sidebar, research, mascot } = useSettings();
   const floating = sidebar === 'floating';
   const columns = useColumns(floating);
   const importFile = useRef<HTMLInputElement>(null);
@@ -758,6 +759,7 @@ export function App() {
         </Group>
       )}
       <WindowButtons />
+      {mascot && project && <Mascot key={project.id} project={project} notes={notes} onOpen={openFrom} />}
       <input
         ref={importFile}
         type="file"

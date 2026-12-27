@@ -664,6 +664,26 @@ try {
   await shows(row, 'Quick thought');
   check('quick capture saves into the project', true);
 
+  // puff searches the notes on this computer
+  await click('[aria-label="Ask Puff about your notes"]');
+  const field = '[aria-label="Ask Puff"] input[aria-label="Ask about your notes"]';
+  await until(() => run(`!!document.querySelector('${field}')`), 'the chat with Puff');
+  await run(`(() => {
+    const input = document.querySelector('${field}');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'Did I check the invite?');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await until(() => run(`!document.querySelector('[aria-label="Ask"]').disabled`), 'the ask button');
+  await click('[aria-label="Ask"]');
+  await shows('[aria-label="Ask Puff"]', 'was a dead end');
+  await clickText('[aria-label="Ask Puff"] button', 'Invite check');
+  await until(() => run(`document.querySelector('textarea[aria-label="Title"]')?.value === 'Invite check'`), 'the note');
+  await click('[aria-label="Ask Puff"] [aria-label="Close"]');
+  await until(async () => !(await run(`!!document.querySelector('[aria-label="Ask Puff"]')`)), 'closing the chat');
+  check('puff finds dead ends and opens them', true);
+  const asked = await call('ask_puff', { project: 'nope', question: 'Hi', ids: [], earlier: [] }).catch(String);
+  check('puff sends nothing from private projects', String(asked).includes('private'), asked);
+
   // every setting, changed in the window like a person would and checked by what it does
   const rule = (name: string) => run(`getComputedStyle(document.documentElement).getPropertyValue('${name}')`);
   const stored = async (key: string) => JSON.parse(await run(`localStorage.getItem('settings')`))[key];

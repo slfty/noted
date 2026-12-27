@@ -18,6 +18,10 @@ export interface Settings {
   sidebar: 'simple' | 'floating';
   font: 'sans' | 'serif' | 'mono';
   textSize: number;
+  /** Puff, the character in the corner. */
+  mascot: boolean;
+  /** Puff answers with the user's own Claude Code. Off until they turn it on. */
+  puffAi: boolean;
   pageWidth: 'normal' | 'wide' | 'full';
   sort: 'created' | 'updated' | 'title';
   formatBar: boolean;
@@ -41,6 +45,8 @@ export const defaults: Settings = {
   sidebar: 'simple',
   font: 'sans',
   textSize: 15,
+  mascot: true,
+  puffAi: false,
   pageWidth: 'normal',
   sort: 'created',
   formatBar: true,
