@@ -6,13 +6,14 @@ import type { Handoff } from '../types';
 
 interface Props {
   project: string;
+  isPrivate: boolean;
   ids: string[];
   onClose: () => void;
   onSent: () => void;
   onError: (message: string) => void;
 }
 
-export function SendDialog({ project, ids, onClose, onSent, onError }: Props) {
+export function SendDialog({ project, isPrivate, ids, onClose, onSent, onError }: Props) {
   const [handoff, setHandoff] = useState<Handoff | null>(null);
 
   // only once, so the preview does not change while someone reads it
@@ -26,7 +27,7 @@ export function SendDialog({ project, ids, onClose, onSent, onError }: Props) {
   async function send() {
     if (!handoff) return;
     try {
-      await api.send(handoff.text);
+      await api.send(project, handoff.text);
       onSent();
     } catch (error) {
       onError(errorText(error));
@@ -50,7 +51,9 @@ export function SendDialog({ project, ids, onClose, onSent, onError }: Props) {
       </ModalBody>
       <ModalFooter>
         <p className="mr-auto text-body-2-regular text-text-secondary">
-          Paste it into a chat, or tell a connected AI to read your sent notes.
+          {isPrivate
+            ? 'Paste it into a chat. Connected AIs can’t read it, because this project is private.'
+            : 'Paste it into a chat, or tell a connected AI to read your sent notes.'}
         </p>
         <Button disabled={!handoff} onClick={send}>
           Copy

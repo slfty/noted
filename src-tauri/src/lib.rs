@@ -209,8 +209,8 @@ fn preview_handoff(vault: State<Vault>, project: String, ids: Vec<String>) -> Re
 
 /// Sends exactly the text the user saw in the preview.
 #[tauri::command(async)]
-fn send_handoff(app: AppHandle, vault: State<Vault>, text: String) -> Result<()> {
-    vault.write_handoff(&text)?;
+fn send_handoff(app: AppHandle, vault: State<Vault>, project: String, text: String) -> Result<()> {
+    vault.write_handoff(&project, &text)?;
     app.clipboard().write_text(text).map_err(|e| e.to_string())
 }
 

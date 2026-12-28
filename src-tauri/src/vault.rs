@@ -598,6 +598,11 @@ impl Vault {
             } else {
                 format!("{base}-{n}")
             };
+            // notes in the trash return to the project with their id, so it must not be another one
+            let trash = self.trash_dir();
+            if trash.join(&id).exists() || trash.join(TRASHED_PROJECTS).join(&id).exists() {
+                continue;
+            }
             match fs::create_dir(self.root.join(&id)) {
                 Ok(()) => {
                     let meta = Meta {
@@ -628,7 +633,11 @@ impl Vault {
         let mut meta = self.meta(project)?;
         meta.shared = access != Access::Private;
         meta.editable = access == Access::Edit;
-        self.write_meta(project, &meta)
+        self.write_meta(project, &meta)?;
+        if access == Access::Private {
+            self.remove_handoff_of(project)?;
+        }
+        Ok(())
     }
 
     pub fn set_color(&self, project: &str, color: &str) -> Result<()> {
@@ -850,6 +859,7 @@ impl Vault {
         fs::create_dir_all(&dir).map_err(io)?;
         let to = free_path(&dir, project, "");
         fs::rename(from, &to).map_err(io)?;
+        self.remove_handoff_of(project)?;
         Ok(format!("{TRASHED_PROJECTS}/{}", file_name(&to)))
     }
 
@@ -1167,12 +1177,41 @@ impl Vault {
         })
     }
 
-    pub fn write_handoff(&self, text: &str) -> Result<()> {
-        write_atomic(&self.root.join(HANDOFF), text)
+    /// Keeps the text for connected AIs. Nothing is kept for a private project.
+    /// The first line of the file says which project it is from.
+    pub fn write_handoff(&self, project: &str, text: &str) -> Result<()> {
+        self.project_dir(project)?;
+        if self.access(project) == Access::Private {
+            return self.remove_handoff();
+        }
+        write_atomic(&self.root.join(HANDOFF), format!("{project}\n{text}"))
     }
 
+    fn read_handoff(&self) -> Option<(String, String)> {
+        let file = fs::read_to_string(self.root.join(HANDOFF)).ok()?;
+        let (project, text) = file.split_once('\n')?;
+        Some((project.to_string(), text.to_string()))
+    }
+
+    /// What the user sent last, while its project is still shared. Files from
+    /// older versions do not name their project, so they are never shown.
     pub fn handoff(&self) -> Option<String> {
-        fs::read_to_string(self.root.join(HANDOFF)).ok()
+        let (project, text) = self.read_handoff()?;
+        (self.access(&project) != Access::Private).then_some(text)
+    }
+
+    fn remove_handoff(&self) -> Result<()> {
+        match fs::remove_file(self.root.join(HANDOFF)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(io(e)),
+            _ => Ok(()),
+        }
+    }
+
+    fn remove_handoff_of(&self, project: &str) -> Result<()> {
+        match self.read_handoff() {
+            Some((from, _)) if from == project => self.remove_handoff(),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -1230,6 +1269,22 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let vault = Vault::new(dir.path().join("v")).unwrap();
         (dir, vault)
+    }
+
+    #[test]
+    fn a_new_project_never_gets_the_trash_of_another() {
+        let (_d, v) = vault();
+        v.create_project("Acme").unwrap();
+        let note = v.save(draft("acme", "private text")).unwrap();
+        let key = v.trash("acme", &note.id).unwrap();
+        v.trash_project("acme").unwrap();
+        let new = v.create_project("Acme").unwrap();
+        assert_eq!(new.id, "acme-2");
+        v.set_access(&new.id, Access::Edit).unwrap();
+        v.restore(&key).unwrap();
+        assert!(v.notes(&new.id).unwrap().is_empty());
+        assert_eq!(v.notes("acme").unwrap().len(), 1);
+        assert!(v.access("acme") == Access::Private);
     }
 
     fn draft(project: &str, body: &str) -> Note {

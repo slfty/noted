@@ -52,7 +52,7 @@ export interface Api {
   deleteTemplate(name: string): Promise<void>;
   search(query: string): Promise<Note[]>;
   preview(project: string, ids: string[]): Promise<Handoff>;
-  send(text: string): Promise<void>;
+  send(project: string, text: string): Promise<void>;
   mask(text: string): Promise<Handoff>;
   /** Saves a report with its pictures and returns the name of the folder. */
   exportReport(text: string): Promise<string>;
@@ -112,7 +112,7 @@ const desktop: Api = {
   trash: (project, id) => invoke('trash_note', { project, id }),
   search: (query) => invoke('search', { query }),
   preview: (project, ids) => invoke('preview_handoff', { project, ids }),
-  send: (text) => invoke('send_handoff', { text }),
+  send: (project, text) => invoke('send_handoff', { project, text }),
   mask: (text) => invoke('mask_text', { text }),
   exportReport: (text) => invoke('export_report', { text }),
   openReport: (name) => invoke('open_report', { name }),

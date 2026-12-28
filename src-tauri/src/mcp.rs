@@ -559,6 +559,38 @@ mod tests {
     }
 
     #[test]
+    fn sent_notes_are_only_read_while_their_project_is_shared() {
+        let (dir, mut s) = server();
+        let sent = |s: &mut Server| tool(s, "get_sent_notes", json!({})).0;
+        let none = sent(&mut s);
+
+        s.vault.write_handoff("private", "private plan").unwrap();
+        assert_eq!(sent(&mut s), none);
+
+        s.vault.write_handoff("open", "open plan").unwrap();
+        assert!(sent(&mut s).contains("open plan"));
+        // sending from a private project replaces what was sent before
+        s.vault.write_handoff("private", "private plan").unwrap();
+        assert_eq!(sent(&mut s), none);
+
+        // sharing it again does not bring back what was sent before
+        s.vault.write_handoff("open", "open plan").unwrap();
+        s.vault.set_access("open", Access::Private).unwrap();
+        assert_eq!(sent(&mut s), none);
+        s.vault.set_access("open", Access::Read).unwrap();
+        assert_eq!(sent(&mut s), none);
+
+        s.vault.write_handoff("open", "open plan").unwrap();
+        s.vault.trash_project("open").unwrap();
+        assert_eq!(sent(&mut s), none);
+
+        // written by an older version, without its project
+        let old = "# Notes from private\n\nprivate plan";
+        std::fs::write(dir.path().join(".handoff.md"), old).unwrap();
+        assert_eq!(sent(&mut s), none);
+    }
+
+    #[test]
     fn output_is_masked() {
         let (_d, mut s) = server();
         let id = s.vault.notes("open").unwrap()[0].id.clone();

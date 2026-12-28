@@ -830,6 +830,7 @@ export function App() {
       {sending && project && (
         <SendDialog
           project={project.id}
+          isPrivate={project.access === 'private'}
           ids={sending}
           onClose={() => setSending(null)}
           onError={showError}
