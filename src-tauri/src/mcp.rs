@@ -320,7 +320,18 @@ impl Server {
                 Ok(format!("{text}\n(version: {})", note.rev))
             }
             "get_sent_notes" => match self.vault.handoff() {
-                Some(text) => Ok(self.data(&text)),
+                Some(text) => {
+                    let shared = self
+                        .vault
+                        .projects()?
+                        .iter()
+                        .any(|p| p.access != Access::Private);
+                    if shared {
+                        Ok(self.data(&text))
+                    } else {
+                        Ok("The user has not sent any notes yet.".into())
+                    }
+                }
                 None => Ok("The user has not sent any notes yet.".into()),
             },
             "add_note" => {
